@@ -46,6 +46,21 @@ Payments go through **[Snippe](https://snippe.sh)** (`src/lib/snippe.ts`, `src/a
 - Failed, expired or cancelled payments cancel the order and return its stock and coupon. Abandoned checkouts are released automatically (no payment started within 1 hour, or no answer from Snippe within 24 hours).
 - If money arrives for an order that had already expired, the order shows as **cancelled** with payment **paid** in the admin: refund or reinstate it.
 
+## Image storage (Cloudflare R2)
+
+Every upload (website, admin app, shopping app, AI import) goes through `POST /api/uploads`, which checks the uploader's permissions, rotates the photo upright, strips metadata (including GPS), scales it to at most 2400 px and saves WebP to Cloudflare R2. The R2 keys never leave the server. Without the `R2_*` settings, uploads go to Supabase Storage as before.
+
+Images are served from `NEXT_PUBLIC_IMAGES_URL` (e.g. `https://images.herufi.shop`, the bucket's custom domain). With `NEXT_PUBLIC_IMAGE_RESIZING=cloudflare`, Cloudflare resizes each photo to the size the screen needs (`/cdn-cgi/image/...`).
+
+To move images that are already in Supabase Storage:
+
+```bash
+pnpm images:migrate:prod            # dry run: lists what would move
+node --env-file=.env.prod scripts/migrate-images-to-r2.mjs --apply
+```
+
+It scans every text and JSON column for Supabase Storage links, copies each file to R2, checks the copy, then rewrites the links in one transaction. Supabase originals are kept. A log in `scripts/image-migration-<time>.json` lets you undo it: `... --rollback scripts/image-migration-<time>.json`.
+
 ## Languages
 
 English and Kiswahili, chosen with the EN/SW switch in the header, footer, mobile menu or account settings. The choice is stored in the `herufi-locale` cookie; first-time visitors get Kiswahili if their browser prefers it. Strings live in `src/i18n/dictionaries/{en,sw}.ts` (the Kiswahili file is type-checked against the English one). Product names and descriptions come from the database and are shown as entered. The admin dashboard is English.

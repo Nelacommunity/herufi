@@ -1,6 +1,7 @@
 import type { NextConfig } from "next";
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ? new URL(process.env.NEXT_PUBLIC_SUPABASE_URL) : undefined;
+const imagesUrl = process.env.NEXT_PUBLIC_IMAGES_URL ? new URL(process.env.NEXT_PUBLIC_IMAGES_URL) : undefined;
 
 const isProd = process.env.NODE_ENV === "production";
 
@@ -16,6 +17,7 @@ const nextConfig: NextConfig = {
     qualities: [60, 75, 85],
     remotePatterns: [
       { protocol: "https", hostname: "images.unsplash.com" },
+      ...(imagesUrl ? [{ protocol: "https" as const, hostname: imagesUrl.hostname }] : []),
       ...(supabaseUrl
         ? [{
             protocol: supabaseUrl.protocol.replace(":", "") as "http" | "https",

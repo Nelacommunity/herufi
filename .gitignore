@@ -40,3 +40,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Image migration logs (scripts/migrate-images-to-r2.mjs)
+scripts/image-migration-*.json

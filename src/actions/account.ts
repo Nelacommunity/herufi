@@ -12,6 +12,7 @@ import { rateLimit } from "@/lib/rate-limit";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { releaseUnpaidOrder } from "@/lib/payments";
 import { sendEmail } from "@/lib/email";
+import { deletePrefix, IMAGES_URL, r2Configured } from "@/lib/r2";
 import type { ActionResult } from "@/lib/types";
 import { getI18n } from "@/i18n/server";
 
@@ -39,9 +40,12 @@ export async function updateProfile(_: ActionResult | null, formData: FormData):
 
 export async function updateAvatar(url: string): Promise<ActionResult> {
   const { user, t, supabase } = await authed();
-  // Only accept files from this user's own folder in the avatars bucket.
-  const prefix = `/storage/v1/object/public/avatars/${user.id}/`;
-  if (!new URL(url).pathname.startsWith(prefix)) return { ok: false, error: "Invalid avatar location." };
+  // Only accept files from this user's own avatar folder: on R2 (avatars/<id>/…) or, before the
+  // move to R2, in the Supabase avatars bucket.
+  const parsed = (() => { try { return new URL(url); } catch { return null; } })();
+  const onR2 = Boolean(IMAGES_URL) && url.startsWith(`${IMAGES_URL}/avatars/${user.id}/`);
+  const onSupabase = parsed?.pathname.startsWith(`/storage/v1/object/public/avatars/${user.id}/`) ?? false;
+  if (!onR2 && !onSupabase) return { ok: false, error: "Invalid avatar location." };
   const { error } = await supabase.from("profiles").update({ avatar_url: url }).eq("user_id", user.id);
   if (error) return { ok: false, error: t.errors.generic };
   revalidatePath("/account", "layout");
@@ -198,6 +202,7 @@ export async function deleteMyAccount(confirmEmail: string): Promise<ActionResul
 
   const { data: files } = await db.storage.from("avatars").list(user.id);
   if (files?.length) await db.storage.from("avatars").remove(files.map((f) => `${user.id}/${f.name}`));
+  if (r2Configured()) await deletePrefix(`avatars/${user.id}/`).catch((e) => console.error("Account deletion: R2 avatar cleanup failed", e));
 
   const { error: deleteError } = await db.auth.admin.deleteUser(user.id);
   if (deleteError) {

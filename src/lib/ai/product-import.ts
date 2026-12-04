@@ -1,5 +1,6 @@
 import "server-only";
 import { ApiError, GoogleGenAI } from "@google/genai";
+import { putObject, r2Configured } from "@/lib/r2";
 import sharp, { type Metadata } from "sharp";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { DEFAULT_MULTIPLIER, DEFAULT_ROUNDING, tzsFromCny, type PricingRule } from "@/lib/ai/pricing";
@@ -351,8 +352,13 @@ function cropper(images: (ImportImage & { meta: Metadata })[], db: SupabaseClien
     const jpeg = await sharp(img.data).extract({ left, top, width: Math.min(width, W - left), height: Math.min(height, H - top) })
       .resize({ width: 1200, height: 1200, fit: "inside", withoutEnlargement: true }).jpeg({ quality: 86 }).toBuffer();
     const path = `products/ai-${slugify(title).slice(0, 40) || "item"}-${crypto.randomUUID()}.jpeg`;
-    const { error } = await db.storage.from("product-images").upload(path, jpeg, { contentType: "image/jpeg", cacheControl: "31536000" });
-    const url = error ? null : db.storage.from("product-images").getPublicUrl(path).data.publicUrl;
+    let url: string | null;
+    if (r2Configured()) {
+      url = await putObject(`products/${new Date().toISOString().slice(0, 7)}/${path.slice("products/".length)}`, new Uint8Array(jpeg), "image/jpeg").catch(() => null);
+    } else {
+      const { error } = await db.storage.from("product-images").upload(path, jpeg, { contentType: "image/jpeg", cacheControl: "31536000" });
+      url = error ? null : db.storage.from("product-images").getPublicUrl(path).data.publicUrl;
+    }
     if (url && Math.max(width, height) < 300) small.push(url);
     done.set(key, url);
     return url;

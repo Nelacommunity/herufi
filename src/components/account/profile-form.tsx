@@ -4,8 +4,8 @@ import { useActionState, useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { Camera } from "lucide-react";
 import { toast } from "sonner";
+import { uploadImage } from "@/lib/upload-image";
 import { updateAvatar, updateProfile } from "@/actions/account";
-import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
@@ -24,14 +24,15 @@ export function ProfileForm({ profile, email }: { profile: Profile; email: strin
   useEffect(() => { if (state?.ok) toast.success(state.message); }, [state]);
 
   async function onFile(file: File) {
-    if (!/^image\/(jpeg|png|webp)$/.test(file.type)) return toast.error(a.photoType);
-    if (file.size > 2 * 1024 * 1024) return toast.error(a.photoSize);
+    if (!file.type.startsWith("image/")) return toast.error(a.photoType);
     setUploading(true);
-    const supabase = createClient();
-    const path = `${profile.user_id}/avatar-${Date.now()}.${file.type.split("/")[1]}`;
-    const { error } = await supabase.storage.from("avatars").upload(path, file, { cacheControl: "31536000", upsert: false });
-    if (error) { setUploading(false); return toast.error(a.uploadFailed, { description: error.message }); }
-    const url = supabase.storage.from("avatars").getPublicUrl(path).data.publicUrl;
+    let url: string;
+    try {
+      url = await uploadImage(file, "avatar");
+    } catch (e) {
+      setUploading(false);
+      return toast.error(a.uploadFailed, { description: (e as Error).message });
+    }
     const res = await updateAvatar(url);
     setUploading(false);
     if (!res.ok) return toast.error(res.error);
@@ -47,7 +48,7 @@ export function ProfileForm({ profile, email }: { profile: Profile; email: strin
           {avatar ? <Image src={avatar} alt="" fill sizes="80px" className="object-cover" /> : <span className="grid h-full w-full place-items-center text-xl font-semibold">{initials(profile.full_name, email)}</span>}
           <span className="absolute inset-0 grid place-items-center bg-black/45 text-white opacity-0 transition-opacity group-hover:opacity-100">{uploading ? <Spinner /> : <Camera className="h-5 w-5" />}</span>
         </button>
-        <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={(e) => e.target.files?.[0] && onFile(e.target.files[0])} />
+        <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/heic,image/heif" className="hidden" onChange={(e) => e.target.files?.[0] && onFile(e.target.files[0])} />
         <div>
           <p className="text-lg font-semibold">{profile.full_name ?? a.yourProfile}</p>
           <p className="text-sm text-muted">{email}</p>

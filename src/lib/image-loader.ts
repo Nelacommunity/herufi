@@ -4,6 +4,8 @@
  * (which has to download the original server-side and can time out on slow links).
  *
  * - Unsplash (imgix): w / q / auto=format (serves AVIF/WebP automatically).
+ * - Cloudflare R2 (NEXT_PUBLIC_IMAGES_URL): Cloudflare Image Transformations when
+ *   NEXT_PUBLIC_IMAGE_RESIZING=cloudflare; otherwise the stored file (already ≤2400 px WebP).
  * - Supabase Storage: uses Supabase Image Transformations when
  *   NEXT_PUBLIC_SUPABASE_IMAGE_TRANSFORMS=true (Pro plan); otherwise the original file.
  */
@@ -16,6 +18,15 @@ export default function imageLoader({ src, width, quality }: { src: string; widt
     url.searchParams.set("auto", "format");
     url.searchParams.set("fit", url.searchParams.get("fit") ?? "crop");
     return url.toString();
+  }
+  // Cloudflare R2 behind our own domain: Cloudflare Image Transformations resize on the fly
+  // (NEXT_PUBLIC_IMAGE_RESIZING=cloudflare once "Transformations" is enabled for the zone).
+  const images = (process.env.NEXT_PUBLIC_IMAGES_URL ?? "").replace(/\/$/, "");
+  if (images && src.startsWith(`${images}/`)) {
+    if (process.env.NEXT_PUBLIC_IMAGE_RESIZING === "cloudflare") {
+      return `${images}/cdn-cgi/image/width=${width},quality=${q},format=auto,fit=scale-down/${src.slice(images.length + 1)}`;
+    }
+    return `${src}${src.includes("?") ? "&" : "?"}w=${width}`;
   }
   if (process.env.NEXT_PUBLIC_SUPABASE_IMAGE_TRANSFORMS === "true" && src.includes("/storage/v1/object/public/")) {
     const url = new URL(src.replace("/storage/v1/object/public/", "/storage/v1/render/image/public/"));

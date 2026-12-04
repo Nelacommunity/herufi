@@ -6,8 +6,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowDown, ArrowUp, ImagePlus, Link2, Plus, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
+import { uploadImage } from "@/lib/upload-image";
 import { deleteProduct, saveProduct, type ProductPayload } from "@/actions/admin";
-import { createClient } from "@/lib/supabase/client";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Checkbox, Field, Input, Select, Textarea } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
@@ -65,15 +65,14 @@ export function ProductForm({ product, categories, canEdit = true, canDelete = f
 
   async function upload(files: FileList) {
     setUploading(true);
-    const supabase = createClient();
     for (const file of Array.from(files)) {
-      if (!/^image\/(jpeg|png|webp|avif)$/.test(file.type)) { toast.error(`${file.name}: unsupported format`); continue; }
-      if (file.size > 5 * 1024 * 1024) { toast.error(`${file.name}: larger than 5 MB`); continue; }
-      const path = `products/${crypto.randomUUID()}.${file.type.split("/")[1]}`;
-      const { error } = await supabase.storage.from("product-images").upload(path, file, { cacheControl: "31536000" });
-      if (error) { toast.error("Upload failed", { description: error.message }); continue; }
-      const url = supabase.storage.from("product-images").getPublicUrl(path).data.publicUrl;
-      setImages((imgs) => [...imgs, { image_url: url, alt_text: name }]);
+      if (!file.type.startsWith("image/")) { toast.error(`${file.name}: not an image`); continue; }
+      try {
+        const url = await uploadImage(file, "product");
+        setImages((imgs) => [...imgs, { image_url: url, alt_text: name }]);
+      } catch (e) {
+        toast.error(`${file.name}: ${(e as Error).message}`);
+      }
     }
     setUploading(false);
   }
@@ -81,8 +80,9 @@ export function ProductForm({ product, categories, canEdit = true, canDelete = f
   function addUrl() {
     try {
       const u = new URL(urlInput.trim());
-      if (u.hostname !== "images.unsplash.com" && !u.pathname.startsWith("/storage/v1/object/public/")) {
-        return toast.error("Use an Unsplash or Supabase Storage URL, or upload a file.");
+      const ours = Boolean(process.env.NEXT_PUBLIC_IMAGES_URL) && u.toString().startsWith(`${process.env.NEXT_PUBLIC_IMAGES_URL!.replace(/\/$/, "")}/`);
+      if (!ours && u.hostname !== "images.unsplash.com" && !u.pathname.startsWith("/storage/v1/object/public/")) {
+        return toast.error("Use an image already stored on Herufi or an Unsplash URL, or upload a file.");
       }
       setImages((imgs) => [...imgs, { image_url: u.toString(), alt_text: name }]);
       setUrlInput("");
@@ -173,7 +173,7 @@ export function ProductForm({ product, categories, canEdit = true, canDelete = f
               {uploading ? "Uploading…" : "Upload"}
             </button>
           </div>
-          <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp,image/avif" multiple className="hidden" onChange={(e) => e.target.files && upload(e.target.files)} />
+          <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/heic,image/heif" multiple className="hidden" onChange={(e) => e.target.files && upload(e.target.files)} />
           <div className="mt-4 flex gap-2">
             <div className="relative flex-1">
               <Link2 className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />

@@ -5,8 +5,8 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { ArrowDown, ArrowUp, ImagePlus, Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { uploadImage } from "@/lib/upload-image";
 import { deleteCategory, reorderCategories, saveCategory } from "@/actions/admin";
-import { createClient } from "@/lib/supabase/client";
 import { Sheet } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/input";
@@ -80,12 +80,13 @@ function CategoryForm({ category, onDone }: { category: Category | null; onDone:
 
   async function upload(file: File) {
     setUploading(true);
-    const supabase = createClient();
-    const path = `categories/${crypto.randomUUID()}.${file.type.split("/")[1]}`;
-    const { error } = await supabase.storage.from("category-images").upload(path, file, { cacheControl: "31536000" });
-    setUploading(false);
-    if (error) return toast.error("Upload failed", { description: error.message });
-    setImage(supabase.storage.from("category-images").getPublicUrl(path).data.publicUrl);
+    try {
+      setImage(await uploadImage(file, "category"));
+    } catch (e) {
+      toast.error("Upload failed", { description: (e as Error).message });
+    } finally {
+      setUploading(false);
+    }
   }
 
   return (
@@ -95,7 +96,7 @@ function CategoryForm({ category, onDone }: { category: Category | null; onDone:
       <button type="button" onClick={() => fileRef.current?.click()} className="relative grid aspect-[16/9] place-items-center overflow-hidden rounded-xl border-2 border-dashed border-border-strong text-sm text-muted hover:border-foreground">
         {image ? <Image src={image} alt="" fill sizes="400px" className="object-cover" /> : uploading ? <Spinner /> : <span className="flex flex-col items-center gap-2"><ImagePlus className="h-6 w-6" /> Upload cover image</span>}
       </button>
-      <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
+      <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/heic,image/heif" className="hidden" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
       <Field label="Name" htmlFor="cat-name"><Input id="cat-name" name="name" required value={name} onChange={(e) => { setName(e.target.value); if (!category) setSlug(slugify(e.target.value)); }} /></Field>
       <Field label="Slug" htmlFor="cat-slug" hint={`/categories/${slug || "…"}`}><Input id="cat-slug" name="slug" value={slug} onChange={(e) => setSlug(slugify(e.target.value))} /></Field>
       <Field label="Description" htmlFor="cat-desc" optional><Textarea id="cat-desc" name="description" defaultValue={category?.description ?? ""} /></Field>
