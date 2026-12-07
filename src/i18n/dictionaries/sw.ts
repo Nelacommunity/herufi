@@ -133,6 +133,7 @@ const sw: Dictionary = {
     privacy: "Faragha",
     terms: "Masharti",
     rights: "Haki zote zimehifadhiwa.",
+    madeBy: "Imetengenezwa na",
     payments: "Njia za malipo zinazokubalika",
   },
   newsletter: {

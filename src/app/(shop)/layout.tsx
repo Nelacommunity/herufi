@@ -25,6 +25,7 @@ export default async function ShopLayout({ children }: LayoutProps<"/">) {
     "@id": `${SITE_URL}/#organization`,
     name: SITE.name,
     alternateName: "Herufi Tanzania",
+    parentOrganization: { "@type": "Organization", name: "Herufi Tech", logo: `${SITE_URL}/herufi-tech.svg` },
     url: SITE_URL,
     logo: { "@type": "ImageObject", url: `${SITE_URL}/logo.png`, width: 512, height: 512 },
     image: `${SITE_URL}/opengraph-image`,

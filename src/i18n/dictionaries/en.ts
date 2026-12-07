@@ -134,6 +134,7 @@ const en = {
     privacy: "Privacy",
     terms: "Terms",
     rights: "All rights reserved.",
+    madeBy: "Made by",
     payments: "Accepted payment methods",
   },
   newsletter: {

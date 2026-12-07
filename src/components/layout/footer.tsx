@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Logo } from "@/components/layout/logo";
+import { HerufiTechMark } from "@/components/layout/herufi-tech-mark";
 import { NewsletterForm } from "@/components/layout/newsletter-form";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { LanguageSwitcher } from "@/components/layout/language-switcher";
@@ -41,7 +42,12 @@ export async function Footer({ categories }: { categories: Category[] }) {
       </div>
       <div className="border-t border-border">
         <div className="container-page flex flex-col items-center justify-between gap-4 py-6 text-sm text-muted md:flex-row">
-          <p>© {new Date().getFullYear()} Herufi. {f.rights}</p>
+          <div className="flex flex-col items-center gap-1 md:items-start">
+            <p>© {new Date().getFullYear()} Herufi. {f.rights}</p>
+            <p className="inline-flex items-center gap-1.5 text-xs">
+              {f.madeBy} <HerufiTechMark className="text-foreground" /> <span className="font-medium text-foreground">Herufi Tech</span>
+            </p>
+          </div>
           <div className="flex flex-wrap items-center justify-center gap-4">
             <span className="flex flex-wrap items-center justify-center gap-1.5" aria-label={f.payments}>
               {["M-Pesa", "Tigo Pesa", "Airtel Money", "Visa", "Mastercard"].map((p) => (
