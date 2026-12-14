@@ -186,7 +186,7 @@ export function GalleryLightbox({ images, name, index, onIndex, onClose }: {
                   className={cn("absolute inset-0", !gesturing && "transition-transform duration-200 ease-out")}
                   style={i === index ? { transform: `translate3d(${view.x}px, ${view.y}px, 0) scale(${view.scale})` } : undefined}
                 >
-                  <Image src={img.image_url} alt={img.alt_text || name} fill sizes="100vw" quality={85} priority={i === index} draggable={false} className="pointer-events-none object-contain" />
+                  <Image src={img.image_url} alt={img.alt_text || name} fill sizes="100vw" quality={85} loading={i === index ? "eager" : undefined} draggable={false} className="pointer-events-none object-contain" />
                 </div>
               )}
             </div>

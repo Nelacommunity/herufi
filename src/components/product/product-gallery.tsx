@@ -92,7 +92,7 @@ export function ProductGallery({ images, name, badge }: { images: ProductImage[]
                     src={img.image_url}
                     alt={img.alt_text || name}
                     fill
-                    priority={i === 0}
+                    fetchPriority={i === 0 ? "high" : undefined}
                     loading={Math.abs(i - index) <= 1 ? "eager" : "lazy"}
                     sizes="(min-width: 1280px) 46vw, (min-width: 1024px) 50vw, 100vw"
                     draggable={false}

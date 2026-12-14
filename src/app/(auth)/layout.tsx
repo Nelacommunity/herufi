@@ -13,7 +13,7 @@ export default async function AuthLayout({ children }: LayoutProps<"/">) {
         <p className="text-center text-xs text-muted">© {new Date().getFullYear()} Herufi · {t.auth.secured}</p>
       </div>
       <div className="relative hidden overflow-hidden bg-surface-2 lg:block">
-        <Image src="https://images.unsplash.com/photo-1600210492486-724fe5c67fb0?auto=format&fit=crop&w=1600&q=80" alt="" fill priority sizes="50vw" className="object-cover" />
+        <Image src="https://images.unsplash.com/photo-1600210492486-724fe5c67fb0?auto=format&fit=crop&w=1600&q=80" alt="" fill loading="eager" fetchPriority="high" sizes="50vw" className="object-cover" />
         <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
         <blockquote className="absolute bottom-12 left-12 right-12 text-white">
           <p className="font-display text-4xl leading-tight">{t.auth.quote}</p>

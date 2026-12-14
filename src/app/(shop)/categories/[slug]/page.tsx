@@ -66,7 +66,7 @@ export default async function CategoryPage({ params, searchParams }: PageProps<"
       <section className="container-page pt-6 sm:pt-10">
         <Breadcrumbs items={[{ label: t.common.home, href: "/" }, { label: t.common.shop, href: "/products" }, { label: name }]} />
         <div className="relative mt-5 overflow-hidden rounded-[1.75rem] bg-surface-2">
-          {cat.image_url && <Image src={cat.image_url} alt="" fill priority sizes="100vw" className="object-cover" />}
+          {cat.image_url && <Image src={cat.image_url} alt="" fill loading="eager" fetchPriority="high" sizes="100vw" className="object-cover" />}
           <div className="absolute inset-0 bg-gradient-to-r from-black/70 via-black/35 to-transparent" />
           <div className="relative max-w-xl px-6 py-14 text-white sm:px-12 sm:py-20 animate-fade-up">
             <p className="text-xs font-semibold uppercase tracking-[0.18em] text-white/70">{plural(t.common.products, cat.product_count ?? 0)}</p>

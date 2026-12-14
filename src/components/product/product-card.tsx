@@ -31,7 +31,8 @@ export function ProductCard({ product, priority, sizes = "(min-width: 1280px) 22
               alt={primary.alt_text || product.name}
               fill
               sizes={sizes}
-              priority={priority}
+              loading={priority ? "eager" : undefined}
+              fetchPriority={priority ? "high" : undefined}
               className={cn(
                 "object-cover transition-[transform,opacity] duration-700 ease-[var(--ease-out-expo)] group-hover:scale-[1.04]",
                 secondary && "lg:group-hover:opacity-0",

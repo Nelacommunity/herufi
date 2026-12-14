@@ -62,10 +62,10 @@ export function Hero({ spotlight, t }: { spotlight: ProductSummary[]; t: Diction
 
         <div className="relative grid grid-cols-5 grid-rows-2 gap-3 animate-fade-in sm:gap-4 lg:h-[640px]" style={{ animationDelay: "120ms" }}>
           <div className="relative col-span-3 row-span-2 aspect-[3/4] overflow-hidden rounded-[1.75rem] bg-surface-2 lg:aspect-auto">
-            <Image src={u("1539533018447-63fcce2678e3", 1200)} alt={h.heroCoatAlt} fill priority sizes="(min-width: 1024px) 32vw, 60vw" className="object-cover" />
+            <Image src={u("1539533018447-63fcce2678e3", 1200)} alt={h.heroCoatAlt} fill loading="eager" fetchPriority="high" sizes="(min-width: 1024px) 32vw, 60vw" className="object-cover" />
           </div>
           <div className="relative col-span-2 overflow-hidden rounded-[1.75rem] bg-surface-2">
-            <Image src={u("1618366712010-f4ae9c647dcb", 800)} alt={h.heroHeadphonesAlt} fill priority sizes="(min-width: 1024px) 22vw, 40vw" className="object-cover" />
+            <Image src={u("1618366712010-f4ae9c647dcb", 800)} alt={h.heroHeadphonesAlt} fill loading="eager" fetchPriority="high" sizes="(min-width: 1024px) 22vw, 40vw" className="object-cover" />
           </div>
           <div className="relative col-span-2 overflow-hidden rounded-[1.75rem] bg-surface-2">
             <Image src={u("1572726729207-a78d6feb18d7", 800)} alt={h.heroCandlesAlt} fill sizes="(min-width: 1024px) 22vw, 40vw" className="object-cover" />
