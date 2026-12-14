@@ -14,6 +14,8 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { bagProblems } from "@/lib/wholesale";
+import { BagProblems } from "@/components/wholesale/bag-problems";
 import { useI18n } from "@/i18n/client";
 import { fmt, plural } from "@/i18n/config";
 
@@ -34,7 +36,8 @@ export function CartPage() {
   const seaFree = Boolean(sea?.free && sea.list_price > 0);
   const showMeter = Boolean(sea && !sea.free && sea.free_over != null && sea.free_over > 0);
 
-  const blocked = activeLines.some((l) => l.maxQuantity <= 0 || l.quantity > l.maxQuantity);
+  const problems = bagProblems(activeLines);
+  const blocked = problems.length > 0 || activeLines.some((l) => l.maxQuantity <= 0 || l.quantity > l.maxQuantity);
 
   if (!ready) {
     return (
@@ -106,7 +109,8 @@ export function CartPage() {
               </div>
             )}
             {error && <p className="mb-3 text-sm text-sale">{error}</p>}
-            {blocked && <p className="mb-3 text-sm text-sale">{c.unavailable}</p>}
+            <BagProblems problems={problems} className="mb-3" />
+            {blocked && !problems.length && <p className="mb-3 text-sm text-sale">{c.unavailable}</p>}
             <Link href="/checkout" aria-disabled={blocked} className={cn(buttonVariants({ size: "lg", className: "h-14 w-full text-base" }), blocked && "pointer-events-none opacity-50")}>
               <Lock className="h-4 w-4" /> {fmt(c.checkoutItems, { items: plural(t.common.items, itemCount) })}
             </Link>

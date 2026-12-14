@@ -17,17 +17,18 @@ export function CartLineItem({ line, compact, onNavigate }: { line: CartLine; co
   const variantLabel = line.variantLabel?.replace(/^([^:]+):/, (_, n: string) => `${t.optionNames[n] ?? n}:`);
   const soldOut = line.maxQuantity <= 0;
   const total = line.unitPrice * line.quantity;
+  const href = line.wholesale ? `/wholesale/products/${line.slug}` : `/products/${line.slug}`;
 
   return (
     <li className="flex gap-4 py-5 animate-fade-in">
-      <Link href={`/products/${line.slug}`} onClick={onNavigate} className={cn("relative shrink-0 overflow-hidden rounded-xl bg-surface-2", compact ? "h-24 w-20" : "h-32 w-28 sm:h-36 sm:w-32")}>
+      <Link href={href} onClick={onNavigate} className={cn("relative shrink-0 overflow-hidden rounded-xl bg-surface-2", compact ? "h-24 w-20" : "h-32 w-28 sm:h-36 sm:w-32")}>
         {line.image && <Image src={line.image} alt={line.name} fill sizes="128px" className="object-cover" />}
       </Link>
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="text-xs text-muted">{line.brand}</p>
-            <Link href={`/products/${line.slug}`} onClick={onNavigate} className="line-clamp-2 font-medium leading-snug hover:underline">{line.name}</Link>
+            <Link href={href} onClick={onNavigate} className="line-clamp-2 font-medium leading-snug hover:underline">{line.name}</Link>
             {variantLabel && <p className="mt-0.5 text-sm text-muted">{variantLabel}</p>}
           </div>
           <div className="text-right">
@@ -51,7 +52,8 @@ export function CartLineItem({ line, compact, onNavigate }: { line: CartLine; co
               <ShoppingBag className="h-4 w-4" /> {c.moveToBag}
             </button>
           ) : (
-            <QuantitySelector size="sm" value={line.quantity} max={Math.max(1, line.maxQuantity)} onChange={(v) => setQuantity(line.productId, line.variantId, v)} />
+            <QuantitySelector size="sm" value={line.quantity} max={Math.max(1, line.maxQuantity)} onChange={(v) => setQuantity(line.productId, line.variantId, v)}
+              {...(line.wholesale ? { step: line.wholesale.multiple, min: line.wholesale.multiple, editable: true } : {})} />
           )}
           <div className="flex items-center gap-1">
             {!line.savedForLater && !compact && (

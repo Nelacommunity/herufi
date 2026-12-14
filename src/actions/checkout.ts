@@ -19,7 +19,7 @@ import { cookies } from "next/headers";
 import { rateLimit } from "@/lib/rate-limit";
 
 const orderSchema = z.object({
-  items: z.array(z.object({ product_id: z.uuid(), variant_id: z.uuid().nullable(), quantity: z.number().int().min(1).max(99) })).min(1, "Your bag is empty").max(50),
+  items: z.array(z.object({ product_id: z.uuid(), variant_id: z.uuid().nullable(), quantity: z.number().int().min(1).max(100000) })).min(1, "Your bag is empty").max(50),
   email: z.email("Enter a valid email address"),
   address: addressSchema,
   delivery: z.enum(["standard", "express", "sea"]),
@@ -95,6 +95,8 @@ function translateOrderError(message: string, t: Awaited<ReturnType<typeof getI1
   const e = t.checkout.errors;
   const stock = message.match(/OUT_OF_STOCK:(\d+):(.+)$/);
   if (stock) return fmt(e.outOfStock, { n: stock[1], name: stock[2] });
+  const moq = message.match(/BELOW_MOQ:(\d+):(\d+):(.+)$/);
+  if (moq) return fmt(e.belowMoq, { moq: Number(moq[1]).toLocaleString(), multiple: moq[2], name: moq[3] });
   const coupon = message.match(/COUPON:(\S+)/);
   if (coupon) {
     const code = coupon[1];

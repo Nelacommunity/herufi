@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -11,6 +11,7 @@ import { useUI } from "@/providers/ui-provider";
 import { POPULAR_SEARCHES } from "@/lib/constants";
 import type { Category, SearchSuggestion } from "@/lib/types";
 import { categoryName, cn, formatPrice } from "@/lib/utils";
+import { useStore } from "@/providers/store-provider";
 import { useI18n } from "@/i18n/client";
 import { fmt } from "@/i18n/config";
 
@@ -45,10 +46,13 @@ function SearchPanel({ categories, onClose }: { categories: Category[]; onClose:
   const [active, setActive] = useState(-1);
   const listRef = useRef<HTMLDivElement>(null);
   const q = term.trim();
+  // Wholesalers search the wholesale catalogue (the live suggestions are retail products).
+  const { isWholesaler } = useStore();
+  const searchPage = useCallback((text: string) => `${isWholesaler ? "/wholesale" : "/products"}?q=${encodeURIComponent(text)}`, [isWholesaler]);
 
   // Debounced fetch with cancellation of stale requests.
   useEffect(() => {
-    if (q.length < 2) return;
+    if (q.length < 2 || isWholesaler) return;
     const ctrl = new AbortController();
     const t = setTimeout(async () => {
       try {
@@ -60,25 +64,25 @@ function SearchPanel({ categories, onClose }: { categories: Category[]; onClose:
       }
     }, 180);
     return () => { clearTimeout(t); ctrl.abort(); };
-  }, [q]);
+  }, [q, isWholesaler]);
 
-  const searching = q.length >= 2;
+  const searching = q.length >= 2 && !isWholesaler;
   const loading = searching && response?.q !== q;
   // Keep the previous results on screen while the next request is in flight.
   const results = useMemo(() => (searching ? response?.products ?? [] : []), [searching, response]);
   const failed = searching && !loading && Boolean(response?.failed);
 
   const matchingCategories = useMemo(
-    () => (q ? categories.filter((c) => `${c.name} ${categoryName(t.categories, c)}`.toLowerCase().includes(q.toLowerCase())).slice(0, 4) : []),
-    [categories, q, t],
+    () => (q && !isWholesaler ? categories.filter((c) => `${c.name} ${categoryName(t.categories, c)}`.toLowerCase().includes(q.toLowerCase())).slice(0, 4) : []),
+    [categories, q, t, isWholesaler],
   );
 
   // Flat list of navigable targets for keyboard support.
   const targets = useMemo(() => [
     ...matchingCategories.map((c) => `/categories/${c.slug}`),
     ...results.map((p) => `/products/${p.slug}`),
-    ...(q ? [`/products?q=${encodeURIComponent(q)}`] : []),
-  ], [matchingCategories, results, q]);
+    ...(q ? [searchPage(q)] : []),
+  ], [matchingCategories, results, q, searchPage]);
 
   function go(href: string, remember = q) {
     if (remember) saveRecent(remember);
@@ -92,7 +96,7 @@ function SearchPanel({ categories, onClose }: { categories: Category[]; onClose:
     else if (e.key === "Enter") {
       e.preventDefault();
       if (active >= 0 && targets[active]) go(targets[active]);
-      else if (q) go(`/products?q=${encodeURIComponent(q)}`);
+      else if (q) go(searchPage(q));
     }
   }
 
@@ -107,7 +111,7 @@ function SearchPanel({ categories, onClose }: { categories: Category[]; onClose:
       <form
         role="search"
         className="flex items-center gap-3 border-b border-border px-4 sm:px-6"
-        onSubmit={(e) => { e.preventDefault(); if (q) go(`/products?q=${encodeURIComponent(q)}`); }}
+        onSubmit={(e) => { e.preventDefault(); if (q) go(searchPage(q)); }}
       >
         <Search className="h-5 w-5 shrink-0 text-muted" />
         <input
@@ -147,7 +151,7 @@ function SearchPanel({ categories, onClose }: { categories: Category[]; onClose:
                 <ul className="space-y-1">
                   {recent.map((r) => (
                     <li key={r}>
-                      <button onClick={() => go(`/products?q=${encodeURIComponent(r)}`, r)} className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left hover:bg-surface-2">
+                      <button onClick={() => go(searchPage(r), r)} className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left hover:bg-surface-2">
                         <Clock className="h-4 w-4 text-subtle" /> {r}
                       </button>
                     </li>
@@ -159,7 +163,7 @@ function SearchPanel({ categories, onClose }: { categories: Category[]; onClose:
               <h3 className="mb-3 text-xs font-semibold uppercase tracking-[0.14em] text-muted">{t.search.popular}</h3>
               <div className="flex flex-wrap gap-2">
                 {POPULAR_SEARCHES.map((s) => (
-                  <button key={s} onClick={() => go(`/products?q=${encodeURIComponent(s)}`, s)} className="inline-flex items-center gap-1.5 rounded-full border border-border px-3.5 py-2 text-sm transition-colors hover:border-foreground">
+                  <button key={s} onClick={() => go(searchPage(s), s)} className="inline-flex items-center gap-1.5 rounded-full border border-border px-3.5 py-2 text-sm transition-colors hover:border-foreground">
                     <TrendingUp className="h-3.5 w-3.5 text-muted" /> {s}
                   </button>
                 ))}
@@ -239,7 +243,7 @@ function SearchPanel({ categories, onClose }: { categories: Category[]; onClose:
                 data-index={targets.length - 1}
                 role="option"
                 aria-selected={active === targets.length - 1}
-                onClick={() => go(`/products?q=${encodeURIComponent(q)}`)}
+                onClick={() => go(searchPage(q))}
                 className={cn(itemClass(targets.length - 1), "mt-2 justify-between font-medium")}
               >
                 <span className="flex items-center gap-3"><Search className="h-4 w-4" /> {fmt(t.search.seeAll, { q })}</span>

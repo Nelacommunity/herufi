@@ -9,10 +9,11 @@ import { useStore } from "@/providers/store-provider";
 import { formatPrice } from "@/lib/utils";
 import { useI18n } from "@/i18n/client";
 import { fmt, plural } from "@/i18n/config";
+import { bagProblems } from "@/lib/wholesale";
 
 export function CartDrawer() {
   const { cartOpen, closeCart, activeLines, itemCount, subtotal } = useStore();
-  const blocked = activeLines.some((l) => l.maxQuantity <= 0);
+  const blocked = activeLines.some((l) => l.maxQuantity <= 0) || bagProblems(activeLines).length > 0;
   const { t } = useI18n();
   const c = t.cart;
 

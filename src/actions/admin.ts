@@ -86,6 +86,14 @@ const productSchema = z.object({
   // Group buying (0013): price when `group_size` people buy together. null = no group deal.
   group_price: z.coerce.number().positive("Group price must be greater than 0").max(MAX_PRICE, tooHigh).nullable().optional(),
   group_size: z.coerce.number().int().min(2).max(5).optional(),
+  // Wholesale (0026). Undefined = the form didn't send it (database without wholesale).
+  is_wholesale: z.boolean().optional(),
+  moq: z.coerce.number().int().min(1, "MOQ must be at least 1").max(100000).optional(),
+  order_multiple: z.coerce.number().int().min(1, "The multiple must be at least 1").max(10000).optional(),
+  price_tiers: z.array(z.object({
+    min_qty: z.coerce.number().int().min(1, "Each tier needs a quantity").max(100000),
+    price: z.coerce.number().positive("Each tier needs a price").max(MAX_PRICE, tooHigh),
+  })).max(10).optional(),
   images: z.array(imageSchema).max(12),
   variants: z.array(variantSchema).max(50),
   // Supplier page (1688, Taobao, Alibaba…). Staff only: stored in product_sources, never on products.
@@ -96,7 +104,16 @@ export type ProductPayload = z.input<typeof productSchema>;
 export async function saveProduct(payload: ProductPayload): Promise<ActionResult<{ id: string }>> {
   const parsed = productSchema.safeParse(payload);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Please check the form." };
-  const { id, images, variants, group_price, group_size, source_url, ...p } = parsed.data;
+  const { id, images, variants, group_price, group_size, source_url, is_wholesale, moq, order_multiple, price_tiers, ...p } = parsed.data;
+  const tiers = [...(price_tiers ?? [])].sort((a, b) => a.min_qty - b.min_qty);
+  if (is_wholesale) {
+    const m = moq ?? 1;
+    const step = order_multiple ?? 1;
+    if (new Set(tiers.map((x) => x.min_qty)).size !== tiers.length) return { ok: false, error: "Two price tiers start at the same quantity." };
+    if (tiers.some((x) => x.min_qty <= m)) return { ok: false, error: `Price tiers must start above the MOQ (${m}). The price above already applies from the MOQ.` };
+    if (tiers.some((x, i) => x.price >= (i ? tiers[i - 1].price : p.price))) return { ok: false, error: "Each price tier must be cheaper than the price before it." };
+    if (tiers.some((x) => x.min_qty % step !== 0)) return { ok: false, error: `Tier quantities must be multiples of ${step}.` };
+  }
   if (p.compare_at_price != null && p.compare_at_price <= p.price) p.compare_at_price = null;
   if (group_price != null && group_price >= p.price) return { ok: false, error: "The group price must be lower than the normal price." };
   // Rows like "800k: standard" + "398000K: ultimate" would show as separate options shoppers can't combine.
@@ -154,6 +171,16 @@ export async function saveProduct(payload: ProductPayload): Promise<ActionResult
       const { error } = await supabase.from("products").update({ group_price, group_size: group_size ?? 2 }).eq("id", productId!);
       if (error?.code === "42703") {
         if (group_price != null) throw new Error("Group buying needs the 0013_engagement.sql migration. Run it in Supabase first.");
+      } else if (error) throw error;
+    }
+
+    // Wholesale (0026), saved separately so databases without that migration can still save products.
+    if (is_wholesale !== undefined) {
+      const { error } = await supabase.from("products").update({
+        is_wholesale, moq: moq ?? 1, order_multiple: order_multiple ?? 1, price_tiers: is_wholesale ? tiers : [],
+      }).eq("id", productId!);
+      if (error?.code === "42703" || error?.code === "PGRST204") {
+        if (is_wholesale) throw new Error("Wholesale needs the 0026_wholesale.sql migration. Run pnpm db:migrate first.");
       } else if (error) throw error;
     }
 

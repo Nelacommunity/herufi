@@ -10,6 +10,8 @@ import { getPaymentStatus, placeOrder, startPayment } from "@/actions/checkout";
 import { CheckoutSummary } from "@/components/checkout/checkout-summary";
 import { readCoupon, useDeliveryPreference, useQuote, writeCoupon } from "@/components/checkout/use-quote";
 import { ShippingOptions } from "@/components/shipping/shipping-options";
+import { bagProblems } from "@/lib/wholesale";
+import { BagProblems } from "@/components/wholesale/bag-problems";
 import { quoteFor, resolveMethod } from "@/lib/shipping";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Checkbox, Field, Input, Select } from "@/components/ui/input";
@@ -175,7 +177,8 @@ export function CheckoutClient({ email: initialEmail, addresses, signedIn }: {
     return <EmptyState icon={<ShoppingBag />} title={t.cart.empty} description={c.emptyDesc} action={<Link href="/products" className={buttonVariants({ size: "lg" })}>{t.common.continueShopping}</Link>} />;
   }
 
-  const blocked = activeLines.some((l) => l.maxQuantity <= 0 || l.quantity > l.maxQuantity);
+  const problems = bagProblems(activeLines);
+  const blocked = problems.length > 0 || activeLines.some((l) => l.maxQuantity <= 0 || l.quantity > l.maxQuantity);
   const chosen = options.find((o) => o.method === delivery);
   const methodLabel = t.shipping.methods[delivery]?.label ?? delivery;
   // "... {terms}, {refunds} and {privacy}." → text with three links.
@@ -327,7 +330,8 @@ export function CheckoutClient({ email: initialEmail, addresses, signedIn }: {
               </li>
             ))}
           </ul>
-          {blocked && <p className="mt-4 text-sm text-sale">{c.unavailable} <Link href="/cart" className="underline">{c.updateBag}</Link>.</p>}
+          <BagProblems problems={problems} className="mt-4" />
+          {blocked && <p className="mt-4 text-sm text-sale">{problems.length ? null : `${c.unavailable} `}<Link href="/cart" className="underline">{c.updateBag}</Link>.</p>}
           {submitError && <p className="mt-4 rounded-xl bg-sale-soft px-4 py-3 text-sm text-sale" role="alert">{submitError}</p>}
           {pending?.waiting && (
             <div className="mt-4 flex items-start gap-3 rounded-xl bg-accent-soft px-4 py-4 text-sm text-accent" role="status">

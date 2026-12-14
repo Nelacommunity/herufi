@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Clock, Heart, LayoutDashboard, LogOut, MapPin, Package, Settings, User } from "lucide-react";
+import { Building2, Clock, Heart, LayoutDashboard, LogOut, MapPin, Package, Settings, User } from "lucide-react";
 import { useStore } from "@/providers/store-provider";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/i18n/client";
@@ -14,6 +14,7 @@ const LINKS = [
   { href: "/account/addresses", key: "addresses", icon: MapPin },
   { href: "/account/recently-viewed", key: "viewed", icon: Clock },
   { href: "/account/settings", key: "settings", icon: Settings },
+  { href: "/wholesale", key: "wholesale", icon: Building2 },
 ] as const;
 
 export function AccountNav({ isAdmin }: { isAdmin: boolean }) {

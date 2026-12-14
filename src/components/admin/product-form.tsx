@@ -15,15 +15,20 @@ import type { Category, DeliveryMethod, Product } from "@/lib/types";
 import { cn, slugify } from "@/lib/utils";
 import { fitsMatrix, fromVariants, matrixError, toVariants, type Matrix } from "@/lib/variant-matrix";
 import { VariantMatrixEditor } from "@/components/admin/variant-matrix-editor";
+import type { PriceTier } from "@/lib/wholesale";
 
 type Img = { id?: string; image_url: string; alt_text: string };
 type Variant = { id?: string; name: string; value: string; additional_price: string; stock_quantity: string; image_url: string | null };
 
 const card = "rounded-2xl border border-border bg-surface p-5 sm:p-6";
 
-/** `groupDeal` is undefined when the database has no group buying yet (0013_engagement.sql); the section is hidden. */
-export function ProductForm({ product, categories, canEdit = true, canDelete = false, groupDeal, sourceUrl = "" }: {
+/**
+ * `groupDeal` is undefined when the database has no group buying yet (0013_engagement.sql), and `wholesale`
+ * when it has no wholesale yet (0026_wholesale.sql); those sections are then hidden.
+ */
+export function ProductForm({ product, categories, canEdit = true, canDelete = false, groupDeal, wholesale, sourceUrl = "" }: {
   product: Product | null; categories: Category[]; canEdit?: boolean; canDelete?: boolean; groupDeal?: { price: number | null; size: number };
+  wholesale?: { enabled: boolean; moq: number; multiple: number; tiers: PriceTier[] };
   /** Supplier link (staff only, from product_sources). */
   sourceUrl?: string;
 }) {
@@ -42,6 +47,10 @@ export function ProductForm({ product, categories, canEdit = true, canDelete = f
   const [compareAt, setCompareAt] = useState(product?.compare_at_price?.toString() ?? "");
   const [groupPrice, setGroupPrice] = useState(groupDeal?.price != null ? String(groupDeal.price) : "");
   const [groupSize, setGroupSize] = useState(String(groupDeal?.size ?? 2));
+  const [isWholesale, setIsWholesale] = useState(wholesale?.enabled ?? false);
+  const [moq, setMoq] = useState(String(wholesale?.moq ?? 1));
+  const [multiple, setMultiple] = useState(String(wholesale?.multiple ?? 1));
+  const [tiers, setTiers] = useState<{ min_qty: string; price: string }[]>(wholesale?.tiers.map((x) => ({ min_qty: String(x.min_qty), price: String(x.price) })) ?? []);
   const [sku, setSku] = useState(product?.sku ?? "");
   const [source, setSource] = useState(sourceUrl);
   const [stock, setStock] = useState(product?.stock_quantity.toString() ?? "0");
@@ -119,6 +128,10 @@ export function ProductForm({ product, categories, canEdit = true, canDelete = f
       sku: sku || null, stock_quantity: Number(stock) || 0, is_featured: featured, is_active: active,
       weight_kg: Number(weight), length_cm: Number(dims.l), width_cm: Number(dims.w), height_cm: Number(dims.h), shipping_methods: methods,
       ...(groupDeal ? { group_price: groupPrice.trim() ? Number(groupPrice) : null, group_size: Number(groupSize) } : {}),
+      ...(wholesale ? {
+        is_wholesale: isWholesale, moq: Number(moq) || 1, order_multiple: Number(multiple) || 1,
+        price_tiers: tiers.filter((x) => x.min_qty.trim() && x.price.trim()).map((x) => ({ min_qty: Number(x.min_qty), price: Number(x.price) })),
+      } : {}),
       images,
       variants: activeVariants.filter((v) => v.name.trim() && v.value.trim()).map((v) => ({ ...v, additional_price: Number(v.additional_price) || 0, stock_quantity: Number(v.stock_quantity) || 0, image_url: v.image_url && images.some((img) => img.image_url === v.image_url) ? v.image_url : null })),
     };
@@ -261,7 +274,47 @@ export function ProductForm({ product, categories, canEdit = true, canDelete = f
           <p className="mt-3 text-sm text-muted">{discount > 0 ? <span className="font-medium text-sale">Shows as {discount}% off</span> : "Set a higher compare-at price to show a discount."}</p>
         </section>
 
-        {groupDeal && (
+        {wholesale && (
+          <section className={card}>
+            <h2 className="mb-1 font-semibold">Wholesale</h2>
+            <p className="mb-4 text-sm text-muted">Wholesale products are shown only to approved wholesale accounts, and retail products only to everyone else. The price above is the price per piece at the MOQ.</p>
+            <Checkbox checked={isWholesale} onChange={(e) => setIsWholesale(e.target.checked)} label="Wholesale product (hidden from retail shoppers)" />
+            {isWholesale && (
+              <div className="mt-5 space-y-4">
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="MOQ (pieces)" htmlFor="moq" hint="All colours and sizes count together"><Input id="moq" inputMode="numeric" value={moq} onChange={(e) => setMoq(e.target.value.replace(/\D/g, ""))} /></Field>
+                  <Field label="Sold in multiples of" htmlFor="multiple" hint="e.g. 12 for a carton of 12; 1 = any"><Input id="multiple" inputMode="numeric" value={multiple} onChange={(e) => setMultiple(e.target.value.replace(/\D/g, ""))} /></Field>
+                </div>
+                <div>
+                  <div className="mb-2 flex items-center justify-between">
+                    <p className="text-sm font-medium">Bulk price tiers</p>
+                    <Button type="button" size="sm" variant="ghost" onClick={() => setTiers([...tiers, { min_qty: "", price: "" }])}><Plus className="h-4 w-4" /> Add tier</Button>
+                  </div>
+                  {tiers.length ? (
+                    <div className="space-y-2">
+                      {tiers.map((x, i) => (
+                        <div key={i} className="grid grid-cols-[1fr_1fr_40px] gap-2">
+                          <input inputMode="numeric" value={x.min_qty} placeholder="From qty" aria-label={`Tier ${i + 1}: from quantity`}
+                            onChange={(e) => setTiers(tiers.map((y, j) => (j === i ? { ...y, min_qty: e.target.value.replace(/\D/g, "") } : y)))}
+                            className="h-10 rounded-lg border border-border-strong bg-surface px-3 text-sm outline-none focus:border-foreground" />
+                          <input inputMode="decimal" value={x.price} placeholder="Price / piece" aria-label={`Tier ${i + 1}: price per piece`}
+                            onChange={(e) => setTiers(tiers.map((y, j) => (j === i ? { ...y, price: e.target.value.replace(/[^\d.]/g, "") } : y)))}
+                            className="h-10 rounded-lg border border-border-strong bg-surface px-3 text-sm outline-none focus:border-foreground" />
+                          <button type="button" onClick={() => setTiers(tiers.filter((_, j) => j !== i))} className="grid h-10 w-10 place-items-center rounded-lg text-sale hover:bg-sale-soft" aria-label="Remove tier"><Trash2 className="h-4 w-4" /></button>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="rounded-xl bg-surface-2 p-3 text-sm text-muted">No tiers: every quantity pays the price above.</p>
+                  )}
+                  <p className="mt-2 text-xs text-muted">Example: from 500 pcs at 7,000, from 1,000 pcs at 6,000. Each tier must be cheaper than the one before.</p>
+                </div>
+              </div>
+            )}
+          </section>
+        )}
+
+        {groupDeal && !isWholesale && (
           <section className={card}>
             <h2 className="mb-1 font-semibold">Group deal</h2>
             <p className="mb-5 text-sm text-muted">Shoppers start a group in the app and share the link. When enough people join in time, each of them can buy this at the group price.</p>
@@ -325,7 +378,7 @@ export function ProductForm({ product, categories, canEdit = true, canDelete = f
         <div className="flex flex-col gap-2">
           {canEdit && <Button type="submit" size="lg" loading={saving} disabled={!methods.length}>{product ? "Save changes" : "Create product"}</Button>}
           {!canEdit && <p className="rounded-xl bg-surface-2 p-3 text-sm text-muted">You can view this product but not edit it.</p>}
-          {product?.is_active && <Link href={`/products/${product.slug}`} target="_blank" className={buttonVariants({ variant: "secondary", size: "lg" })}>View in store</Link>}
+          {product?.is_active && <Link href={isWholesale ? `/wholesale/products/${product.slug}` : `/products/${product.slug}`} target="_blank" className={buttonVariants({ variant: "secondary", size: "lg" })}>View in store</Link>}
           {product && canDelete && (
             <Button type="button" variant="ghost" className="text-sale" loading={deleting} onClick={() => {
               if (!window.confirm(`Delete “${product.name}”? This can't be undone. Past orders keep their line items.`)) return;

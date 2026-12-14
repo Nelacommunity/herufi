@@ -16,10 +16,11 @@ import { cn } from "@/lib/utils";
 
 export function Navbar() {
   const pathname = usePathname();
-  const { itemCount, ready, bump, openCart, wishlist, user } = useStore();
+  const { itemCount, ready, bump, openCart, wishlist, user, isWholesaler } = useStore();
   const { openSearch, openMenu } = useUI();
   const { t } = useI18n();
-  const links = [
+  // Wholesalers only see the wholesale catalogue.
+  const links: { href: string; label: string; sale?: boolean }[] = isWholesaler ? [{ href: "/wholesale", label: t.wholesale.catalogTitle }] : [
     { href: "/products?sort=newest", label: t.nav.newIn },
     ...NAV_CATEGORIES.map((slug) => ({ href: `/categories/${slug}`, label: t.nav.categoryShort[slug] ?? t.categories[slug] })),
     { href: "/products?deals=1", label: t.nav.deals, sale: true },

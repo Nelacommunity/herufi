@@ -1,3 +1,4 @@
+import type { WholesaleStatus, WholesaleTerms } from "@/lib/wholesale";
 export type OrderStatus = "pending" | "confirmed" | "processing" | "shipped" | "delivered" | "cancelled";
 export type DeliveryMethod = "standard" | "express" | "sea";
 
@@ -186,6 +187,8 @@ export interface Profile {
   permissions: string[];
   marketing_opt_in: boolean;
   created_at: string;
+  /** Wholesale account (0026). Missing on databases without that migration. */
+  wholesale_status?: WholesaleStatus;
 }
 
 /** A line in the client-side bag. Snapshot fields are display-only; prices are re-quoted by the server. */
@@ -202,6 +205,8 @@ export interface CartLine {
   compareAtPrice: number | null;
   variantLabel: string | null;
   maxQuantity: number;
+  /** Set for wholesale products: MOQ, multiple and tiers, plus the price before tiers (with the variant's extra). */
+  wholesale?: WholesaleTerms & { basePrice: number };
 }
 
 export interface QuoteLine {

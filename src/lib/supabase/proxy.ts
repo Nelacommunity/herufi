@@ -10,6 +10,8 @@ const PROTECTED = ["/account", "/admin", "/welcome"];
  * the welcome form itself, auth flows, the API, policies/help, and the staff dashboard.
  */
 const ONBOARDING_EXEMPT = ["/welcome", "/auth", "/api", "/admin", "/login", "/signup", "/forgot-password", "/reset-password", "/help"];
+/** Retail catalogue pages. Approved wholesalers are sent to /wholesale instead. */
+const RETAIL_ONLY = ["/products", "/categories", "/group", "/wishlist", "/account/recently-viewed"];
 const under = (pathname: string, list: string[]) => list.some((p) => pathname === p || pathname.startsWith(`${p}/`));
 
 /** Refreshes the auth session cookie and guards signed-in areas. */
@@ -67,6 +69,17 @@ export async function updateSession(request: NextRequest) {
     const url = request.nextUrl.clone();
     url.pathname = "/welcome";
     url.search = `?next=${encodeURIComponent(pathname + search)}`;
+    return redirectWithCookies(url, response, withLocale);
+  }
+  // Approved wholesalers only see wholesale products: send them from retail catalogue pages to /wholesale.
+  // The flag is set in the session token on approval (reviewWholesale); the database enforces it anyway.
+  const wholesale = (data?.claims?.app_metadata as { wholesale?: boolean } | undefined)?.wholesale === true;
+  if (wholesale && isPageLoad && (pathname === "/" || under(pathname, RETAIL_ONLY))) {
+    const url = request.nextUrl.clone();
+    const category = pathname.match(/^\/categories\/([^/]+)/)?.[1];
+    const q = request.nextUrl.searchParams.get("q");
+    url.pathname = "/wholesale";
+    url.search = category ? `?category=${encodeURIComponent(category)}` : q ? `?q=${encodeURIComponent(q)}` : "";
     return redirectWithCookies(url, response, withLocale);
   }
   if (signedIn && onboarded && pathname === "/welcome") {

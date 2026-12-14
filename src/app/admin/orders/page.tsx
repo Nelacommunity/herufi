@@ -44,6 +44,10 @@ export default async function AdminOrders({ searchParams }: PageProps<"/admin/or
     n(supabase.from("orders")).eq("status", "processing").eq("ship_date", upcoming),
     n(supabase.from("orders")).in("status", ["pending", "confirmed"]).eq("payment_status", "paid").eq("ship_date", upcoming),
   ]);
+  // Wholesale orders (0026), read separately so the list still loads on databases without that migration.
+  const orderIds = (data ?? []).map((o) => o.id);
+  const { data: wholesaleOrders } = orderIds.length ? await supabase.from("orders").select("id").eq("is_wholesale", true).in("id", orderIds) : { data: [] };
+  const isWholesale = new Set(((wholesaleOrders ?? []) as { id: string }[]).map((o) => o.id));
   const day = (d: string) => formatShipDate(d, "en-GB", { weekday: "short", day: "numeric", month: "short" });
   const pages = Math.ceil((count ?? 0) / PER_PAGE);
   const href = (o: Record<string, string | number | null>) => {
@@ -98,7 +102,7 @@ export default async function AdminOrders({ searchParams }: PageProps<"/admin/or
           <tbody>
             {(data ?? []).map((o) => (
               <tr key={o.id} className="border-b border-border last:border-0 hover:bg-surface-2/50">
-                <td className="px-5 py-3"><Link href={`/admin/orders/${o.id}`} className="font-medium hover:underline">{o.order_number}</Link></td>
+                <td className="px-5 py-3"><Link href={`/admin/orders/${o.id}`} className="font-medium hover:underline">{o.order_number}</Link>{isWholesale.has(o.id) && <span className="ml-2 rounded-full bg-foreground px-2 py-0.5 text-[10px] font-semibold uppercase text-background">Wholesale</span>}</td>
                 <td className="py-3 text-muted">{formatDate(o.created_at)}</td>
                 <td className="py-3"><p>{(o.shipping_address as { full_name?: string })?.full_name}</p><p className="text-xs text-muted">{o.email}</p></td>
                 <td className="py-3 tabular-nums">{(o.items as { quantity: number }[]).reduce((n, i) => n + i.quantity, 0)}</td>

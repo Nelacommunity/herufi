@@ -7,7 +7,7 @@ import { ExternalLink, Eye, EyeOff, Pencil } from "lucide-react";
 import { toast } from "sonner";
 import { setProductActive } from "@/actions/admin";
 
-export function ProductRowActions({ id, slug, active, canEdit }: { id: string; slug: string; active: boolean; canEdit: boolean }) {
+export function ProductRowActions({ id, slug, active, canEdit, wholesale = false }: { id: string; slug: string; active: boolean; canEdit: boolean; wholesale?: boolean }) {
   const [pending, start] = useTransition();
   const router = useRouter();
   const btn = "grid h-8 w-8 place-items-center rounded-full text-muted transition-colors hover:bg-surface-2 hover:text-foreground disabled:opacity-40";
@@ -18,7 +18,7 @@ export function ProductRowActions({ id, slug, active, canEdit }: { id: string; s
         onClick={() => start(async () => { const r = await setProductActive(id, !active); if (r.ok) { toast.success(active ? "Moved to drafts" : "Published"); router.refresh(); } else toast.error(r.error); })}>
         {active ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
       </button>}
-      {active && <a href={`/products/${slug}`} target="_blank" rel="noreferrer" className={btn} aria-label="View in store"><ExternalLink className="h-4 w-4" /></a>}
+      {active && <a href={wholesale ? `/wholesale/products/${slug}` : `/products/${slug}`} target="_blank" rel="noreferrer" className={btn} aria-label="View in store"><ExternalLink className="h-4 w-4" /></a>}
     </div>
   );
 }

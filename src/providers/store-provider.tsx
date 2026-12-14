@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/client";
 import type { CartLine, ProductSummary, ProductVariant, QuoteLine } from "@/lib/types";
 import { useI18n } from "@/i18n/client";
 import { fmt } from "@/i18n/config";
+import { RETAIL_MAX_QTY, WHOLESALE_COLUMNS, WHOLESALE_MAX_QTY, toTerms, unitPriceFor, type WholesaleTerms } from "@/lib/wholesale";
 
 // v2: prices moved to TZS, so carts saved before that are discarded.
 const CART_KEY = "herufi:cart:v2";
@@ -20,6 +21,8 @@ interface StoreValue {
   ready: boolean;
   user: SessionUser | null;
   isAdmin: boolean;
+  /** Approved wholesale account (0026). */
+  isWholesaler: boolean;
   authReady: boolean;
   lines: CartLine[];
   activeLines: CartLine[];
@@ -31,7 +34,7 @@ interface StoreValue {
   cartOpen: boolean;
   openCart: () => void;
   closeCart: () => void;
-  addToCart: (product: ProductSummary, variant: ProductVariant | null, quantity?: number, opts?: { openDrawer?: boolean }) => void;
+  addToCart: (product: ProductSummary, variant: ProductVariant | null, quantity?: number, opts?: { openDrawer?: boolean; wholesale?: WholesaleTerms }) => void;
   setQuantity: (productId: string, variantId: string | null, quantity: number) => void;
   removeLine: (productId: string, variantId: string | null) => void;
   setSavedForLater: (productId: string, variantId: string | null, saved: boolean) => void;
@@ -46,6 +49,19 @@ interface StoreValue {
 const StoreContext = createContext<StoreValue | null>(null);
 
 const sameLine = (l: CartLine, productId: string, variantId: string | null) => l.productId === productId && l.variantId === variantId;
+const lineCap = (wholesale: boolean) => (wholesale ? WHOLESALE_MAX_QTY : RETAIL_MAX_QTY);
+
+/** Wholesale tiers count the whole product (every colour and size in the bag), so re-price those lines together. */
+function reprice(lines: CartLine[]): CartLine[] {
+  if (!lines.some((l) => l.wholesale)) return lines;
+  const totals = new Map<string, number>();
+  for (const l of lines) if (l.wholesale && !l.savedForLater) totals.set(l.productId, (totals.get(l.productId) ?? 0) + l.quantity);
+  return lines.map((l) => {
+    if (!l.wholesale) return l;
+    const unitPrice = unitPriceFor(l.wholesale.basePrice, l.wholesale.tiers, totals.get(l.productId) ?? l.quantity);
+    return unitPrice === l.unitPrice ? l : { ...l, unitPrice };
+  });
+}
 
 function read<T>(key: string, fallback: T): T {
   try {
@@ -82,7 +98,8 @@ function rowToLine(r: any): CartLine | null {
     unitPrice: Number(p.price) + Number(v?.additional_price ?? 0),
     compareAtPrice: p.compare_at_price == null ? null : Number(p.compare_at_price) + Number(v?.additional_price ?? 0),
     variantLabel: v ? `${v.name}: ${v.value}` : null,
-    maxQuantity: Math.min(99, Number(v ? v.stock_quantity : p.stock_quantity)),
+    // Stock; capped per line type (retail or wholesale) once the wholesale terms are known.
+    maxQuantity: Number(v ? v.stock_quantity : p.stock_quantity),
   };
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */
@@ -96,6 +113,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<SessionUser | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [isWholesaler, setIsWholesaler] = useState(false);
   const [lines, setLines] = useState<CartLine[]>([]);
   const [wishlist, setWishlist] = useState<string[]>([]);
   const [cartOpen, setCartOpen] = useState(false);
@@ -106,7 +124,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     // One-time hydration from browser storage (an external system) after the server render.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setLines(read<CartLine[]>(CART_KEY, []));
+    setLines(reprice(read<CartLine[]>(CART_KEY, [])));
     setWishlist(read<string[]>(WISHLIST_KEY, []));
     setReady(true);
   }, []);
@@ -135,6 +153,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       supabase.from("profiles").select("role").eq("user_id", u.id).maybeSingle(),
     ]);
     setIsAdmin(profile.data?.role === "admin" || profile.data?.role === "super_admin");
+    // Separate query so databases without 0026_wholesale.sql still load the account.
+    supabase.from("profiles").select("wholesale_status").eq("user_id", u.id).maybeSingle()
+      .then(({ data, error }) => setIsWholesaler(!error && data?.wholesale_status === "approved"));
     if (!cart.error) {
       let lines = (cart.data ?? []).map(rowToLine).filter((l): l is CartLine => Boolean(l));
       // Show the chosen variant's photo (migration 0011). Fetched separately so older databases still load the bag.
@@ -146,7 +167,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           lines = lines.map((l) => (l.variantId && map.get(l.variantId) ? { ...l, image: map.get(l.variantId)! } : l));
         }
       }
-      setLines(lines);
+      // Wholesale terms (0026). Without that migration the query fails and every line stays retail.
+      const ids = [...new Set(lines.map((l) => l.productId))];
+      const terms = ids.length ? await supabase.from("products").select(`id, ${WHOLESALE_COLUMNS}`).in("id", ids) : null;
+      const map = new Map(terms && !terms.error ? (terms.data ?? []).map((r) => [(r as { id: string }).id, toTerms(r)]) : []);
+      lines = lines.map((l) => {
+        const w = map.get(l.productId);
+        return w
+          ? { ...l, wholesale: { ...w, basePrice: l.unitPrice }, compareAtPrice: null, maxQuantity: Math.min(WHOLESALE_MAX_QTY, l.maxQuantity) }
+          : { ...l, maxQuantity: Math.min(RETAIL_MAX_QTY, l.maxQuantity) };
+      });
+      setLines(reprice(lines));
     }
     if (!wish.error) setWishlist((wish.data ?? []).map((w) => w.product_id as string));
   }, [supabase]);
@@ -178,6 +209,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         userRef.current = null;
         setUser(null);
         setIsAdmin(false);
+        setIsWholesaler(false);
         setLines([]);
         setWishlist([]);
         write(SYNCED_KEY, null);
@@ -203,7 +235,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const linesRef = useRef<CartLine[]>([]);
   const wishlistRef = useRef<string[]>([]);
-  const commitLines = useCallback((next: CartLine[]) => {
+  const commitLines = useCallback((raw: CartLine[]) => {
+    const next = reprice(raw);
     linesRef.current = next;
     setLines(next);
   }, []);
@@ -213,7 +246,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const setQuantity = useCallback((productId: string, variantId: string | null, quantity: number) => {
     const line = linesRef.current.find((l) => sameLine(l, productId, variantId));
     if (!line) return;
-    const q = Math.min(Math.max(0, quantity), line.maxQuantity || 99);
+    const q = Math.min(Math.max(0, quantity), line.maxQuantity || lineCap(Boolean(line.wholesale)));
     commitLines(q > 0
       ? linesRef.current.map((l) => (l === line ? { ...l, quantity: q } : l))
       : linesRef.current.filter((l) => l !== line));
@@ -221,7 +254,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [commitLines, remote, supabase]);
 
   const addToCart = useCallback<StoreValue["addToCart"]>((product, variant, quantity = 1, opts) => {
-    const max = Math.min(99, variant ? variant.stock_quantity : product.stock_quantity);
+    const wholesale = opts?.wholesale;
+    const max = Math.min(lineCap(Boolean(wholesale)), variant ? variant.stock_quantity : product.stock_quantity);
     if (max <= 0) {
       toast.error(tRef.current.cart.soldOut, { description: fmt(tRef.current.cart.soldOutDesc, { name: product.name }) });
       return;
@@ -242,6 +276,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       compareAtPrice: product.compare_at_price ? product.compare_at_price + extra : null,
       variantLabel: variant ? `${variant.name}: ${variant.value}` : null,
       maxQuantity: max,
+      ...(wholesale ? { wholesale: { ...wholesale, basePrice: product.price + extra }, compareAtPrice: null } : {}),
     };
     commitLines(existing ? linesRef.current.map((l) => (l === existing ? line : l)) : [...linesRef.current, line]);
     setBump((b) => b + 1);
@@ -275,7 +310,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const q = quoteLines.find((ql) => ql.product_id === l.productId && (ql.variant_id ?? null) === l.variantId);
       if (!q) return l;
       const unitPrice = Number(q.unit_price);
-      const maxQuantity = Math.min(99, Number(q.available));
+      const maxQuantity = Math.min(lineCap(Boolean(l.wholesale)), Number(q.available));
       if (unitPrice === l.unitPrice && maxQuantity === l.maxQuantity) return l;
       changed = true;
       return { ...l, unitPrice, maxQuantity };
@@ -312,6 +347,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       ready,
       user,
       isAdmin,
+      isWholesaler,
       authReady,
       lines,
       activeLines,
@@ -334,7 +370,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       trackView,
       signOut,
     };
-  }, [ready, user, isAdmin, authReady, lines, bump, wishlist, cartOpen, addToCart, setQuantity, removeLine, setSavedForLater, clearCart, applyQuote, toggleWishlist, trackView, signOut]);
+  }, [ready, user, isAdmin, isWholesaler, authReady, lines, bump, wishlist, cartOpen, addToCart, setQuantity, removeLine, setSavedForLater, clearCart, applyQuote, toggleWishlist, trackView, signOut]);
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }
