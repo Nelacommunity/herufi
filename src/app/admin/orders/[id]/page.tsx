@@ -1,11 +1,12 @@
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, CreditCard, Mail, MapPin, Truck, User } from "lucide-react";
+import { ArrowLeft, CreditCard, FileText, Mail, MapPin, Truck, User } from "lucide-react";
 import { AdminPageHeader } from "@/components/admin/page-header";
 import { OrderStatusSelect } from "@/components/admin/order-status-select";
 import { ShipDateSelect } from "@/components/admin/ship-batch";
 import { OrderEmails, type OrderEmailRow } from "@/components/admin/order-emails";
+import { DocumentActions } from "@/components/documents/document-actions";
 import { OrderTimeline } from "@/components/account/order-status";
 import { createClient } from "@/lib/supabase/server";
 import { requirePermission } from "@/lib/auth";
@@ -92,6 +93,11 @@ export default async function AdminOrderDetail({ params }: PageProps<"/admin/ord
             <h2 className="flex items-center gap-2 text-sm font-semibold"><CreditCard className="h-4 w-4" /> Payment</h2>
             <p className="mt-3 text-sm text-muted">{order.payment_method?.brand ?? "Card"} ending in {order.payment_method?.last4 ?? "••••"}</p>
             <p className="mt-1 text-sm">Status: <span className="font-medium capitalize">{order.payment_status}</span></p>
+          </section>
+          <section className={card}>
+            <h2 className="flex items-center gap-2 text-sm font-semibold"><FileText className="h-4 w-4" /> {order.payment_status === "paid" || order.payment_status === "refunded" ? "Invoice" : "Proforma invoice"}</h2>
+            <p className="mt-1 text-sm text-muted">{order.payment_status === "paid" || order.payment_status === "refunded" ? "Sent automatically with the payment confirmation." : "Becomes the invoice once the order is paid."}</p>
+            <DocumentActions kind="invoice" number={order.order_number} downloadLabel="PDF" emailLabel="Email to customer" size="xs" className="mt-3" />
           </section>
           <section className={card}>
             <OrderEmails orderId={order.id} rows={(emails ?? []) as OrderEmailRow[]} canResend={can(profile, "orders.update")} />

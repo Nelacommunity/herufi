@@ -8,8 +8,6 @@ import { CATALOG_TAG } from "@/lib/supabase/public";
 import { addressSchema } from "@/lib/validation";
 import type { ActionResult } from "@/lib/types";
 import { getI18n } from "@/i18n/server";
-import { fmt } from "@/i18n/config";
-import { formatPrice } from "@/lib/utils";
 import { SITE_URL } from "@/lib/env";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createSnippePayment, normalizeTzPhone } from "@/lib/snippe";
@@ -17,6 +15,7 @@ import { checkOrderPayment, cleanUpFailedOrders, PENDING_ORDER_COOKIE, releaseUn
 import { after } from "next/server";
 import { cookies } from "next/headers";
 import { rateLimit } from "@/lib/rate-limit";
+import { translateOrderError } from "@/lib/order-errors";
 
 const orderSchema = z.object({
   items: z.array(z.object({ product_id: z.uuid(), variant_id: z.uuid().nullable(), quantity: z.number().int().min(1).max(100000) })).min(1, "Your bag is empty").max(50),
@@ -91,28 +90,6 @@ export async function placeOrder(input: PlaceOrderInput): Promise<ActionResult<{
 }
 
 /** place_order raises language-neutral codes (see 0005_tanzania.sql); turn them into the shopper's language. */
-function translateOrderError(message: string, t: Awaited<ReturnType<typeof getI18n>>["t"]) {
-  const e = t.checkout.errors;
-  const stock = message.match(/OUT_OF_STOCK:(\d+):(.+)$/);
-  if (stock) return fmt(e.outOfStock, { n: stock[1], name: stock[2] });
-  const moq = message.match(/BELOW_MOQ:(\d+):(\d+):(.+)$/);
-  if (moq) return fmt(e.belowMoq, { moq: Number(moq[1]).toLocaleString(), multiple: moq[2], name: moq[3] });
-  const coupon = message.match(/COUPON:(\S+)/);
-  if (coupon) {
-    const code = coupon[1];
-    if (code.startsWith("min:")) return fmt(t.summary.coupon.min, { amount: formatPrice(Number(code.slice(4))) });
-    return t.summary.coupon[code as keyof typeof t.summary.coupon] ?? t.summary.coupon.invalid;
-  }
-  if (message.includes("DELIVERY_UNAVAILABLE")) return e.deliveryUnavailable;
-  if (message.includes("EMPTY_BAG")) return e.emptyBag;
-  if (message.includes("INVALID_EMAIL")) return e.email;
-  if (message.includes("INVALID_ADDRESS")) return e.address;
-  if (message.includes("SUSPENDED")) return e.suspended;
-  if (message.includes("TOO_MANY_PENDING")) return e.tooManyPending;
-  if (message.includes("BUSY")) return e.busy;
-  return e.generic;
-}
-
 const payInput = z.object({
   orderNumber: z.string().trim().min(1).max(32),
   email: z.email(),

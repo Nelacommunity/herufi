@@ -16,6 +16,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { bagProblems } from "@/lib/wholesale";
 import { BagProblems } from "@/components/wholesale/bag-problems";
+import { GetQuoteButton } from "@/components/documents/get-quote-button";
 import { useI18n } from "@/i18n/client";
 import { fmt, plural } from "@/i18n/config";
 
@@ -115,6 +116,9 @@ export function CartPage() {
               <Lock className="h-4 w-4" /> {fmt(c.checkoutItems, { items: plural(t.common.items, itemCount) })}
             </Link>
             <p className="mt-4 text-center text-xs text-muted">{c.secureNote}</p>
+            <div className="mt-5 border-t border-border pt-5">
+              <GetQuoteButton delivery={delivery} coupon={quote?.coupon_code ?? ""} disabled={blocked || loading || !quote} />
+            </div>
           </CheckoutSummary>
         </aside>
       )}

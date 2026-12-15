@@ -1,7 +1,8 @@
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, CreditCard, MapPin, Truck } from "lucide-react";
+import { ArrowLeft, CreditCard, FileText, MapPin, Truck } from "lucide-react";
+import { DocumentActions } from "@/components/documents/document-actions";
 import { OrderStatusBadge, OrderTimeline } from "@/components/account/order-status";
 import { createClient } from "@/lib/supabase/server";
 import { getI18n } from "@/i18n/server";
@@ -27,6 +28,7 @@ export default async function OrderDetailPage({ params }: PageProps<"/account/or
   const delivery = t.checkout.deliveryMethods[order.delivery_method];
   const addr = order.shipping_address;
   const arrival = orderArrival(order, rates, INTL_LOCALE[locale]);
+  const paid = order.payment_status === "paid" || order.payment_status === "refunded";
 
   return (
     <div className="space-y-8">
@@ -67,6 +69,16 @@ export default async function OrderDetailPage({ params }: PageProps<"/account/or
           <div className="flex justify-between border-t border-border pt-3 text-base font-semibold"><dt>{t.summary.total}</dt><dd className="tabular-nums">{formatPrice(order.total)}</dd></div>
           {Number(order.shipping_saved ?? 0) > 0 && <p className="text-right font-medium text-success">{fmt(t.shipping.youSaved, { amount: formatPrice(order.shipping_saved) })}</p>}
         </dl>
+      </div>
+      <div className="flex flex-col gap-4 rounded-2xl border border-border p-5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex gap-3">
+          <FileText className="mt-0.5 h-5 w-5 shrink-0" />
+          <div>
+            <p className="font-medium">{paid ? t.documents.invoice : t.documents.proformaInvoice}</p>
+            <p className="mt-0.5 text-sm text-muted">{paid ? t.documents.invoiceHint : t.documents.proformaHint}</p>
+          </div>
+        </div>
+        <DocumentActions kind="invoice" number={order.order_number} downloadLabel={t.documents.downloadPdf} className="shrink-0" />
       </div>
       <p className="text-sm text-muted">{a.needHelp} <Link href="/help/contact" className="font-medium text-foreground underline underline-offset-4">{a.contactSupport}</Link> {a.orReadOur} <Link href="/help/returns" className="font-medium text-foreground underline underline-offset-4">{a.readReturns}</Link>.</p>
     </div>

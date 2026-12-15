@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowUpRight, BadgePercent, CreditCard, FolderTree, LayoutDashboard, Menu, Package, ShieldCheck, Ship, ShoppingCart, Users, Building2 } from "lucide-react";
+import { ArrowUpRight, BadgePercent, CreditCard, FolderTree, LayoutDashboard, Menu, Package, ShieldCheck, Ship, ShoppingCart, Users, Building2, FileText } from "lucide-react";
 import { Sheet } from "@/components/ui/sheet";
 import { Logo } from "@/components/layout/logo";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
@@ -18,6 +18,7 @@ const LINKS: { href: string; label: string; icon: typeof Package; exact?: boolea
   { href: "/admin/products", label: "Products", icon: Package, show: (p) => canAny(p, "products.create", "products.edit", "products.delete", "questions.answer") },
   { href: "/admin/categories", label: "Categories", icon: FolderTree, show: (p) => can(p, "categories.manage") },
   { href: "/admin/orders", label: "Orders", icon: ShoppingCart, show: (p) => can(p, "orders.view") },
+  { href: "/admin/quotations", label: "Quotations", icon: FileText, show: (p) => can(p, "orders.view") },
   { href: "/admin/customers", label: "Customers", icon: Users, show: (p) => can(p, "customers.view") },
   { href: "/admin/wholesale", label: "Wholesale", icon: Building2, show: (p) => can(p, "wholesale.manage") },
   { href: "/admin/discounts", label: "Discounts", icon: BadgePercent, show: () => true },

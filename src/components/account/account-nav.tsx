@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Building2, Clock, Heart, LayoutDashboard, LogOut, MapPin, Package, Settings, User } from "lucide-react";
+import { Building2, Clock, FileText, Heart, LayoutDashboard, LogOut, MapPin, Package, Settings, User } from "lucide-react";
 import { useStore } from "@/providers/store-provider";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/i18n/client";
@@ -10,6 +10,7 @@ import { useI18n } from "@/i18n/client";
 const LINKS = [
   { href: "/account", key: "profile", icon: User, exact: true },
   { href: "/account/orders", key: "orders", icon: Package },
+  { href: "/account/quotations", key: "quotations", icon: FileText },
   { href: "/wishlist", key: "wishlist", icon: Heart },
   { href: "/account/addresses", key: "addresses", icon: MapPin },
   { href: "/account/recently-viewed", key: "viewed", icon: Clock },

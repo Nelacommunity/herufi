@@ -7,6 +7,7 @@ import { formatShipDate, orderArrival } from "@/lib/shipping";
 import { INTL_LOCALE, isLocale } from "@/i18n/config";
 import { SITE_URL } from "@/lib/env";
 import { orderToken } from "@/lib/order-link";
+import { buildInvoice } from "@/lib/documents/build";
 
 /** Give up on an email after this many failed attempts. */
 const MAX_ATTEMPTS = 5;
@@ -49,10 +50,15 @@ export async function notifyOrder(orderId: string, event: OrderEvent, opts: { fo
       ? `${SITE_URL}/account/orders/${encodeURIComponent(order.order_number)}`
       : `${SITE_URL}/checkout/success?order=${encodeURIComponent(order.order_number)}&t=${orderToken(order.order_number)}`;
 
-    const email = buildOrderEmail(event, locale, order as unknown as EmailOrder, { shipDate, arrival, link });
+    // The payment confirmation carries the invoice. A PDF problem must not hold back the email itself.
+    const invoice = event === "confirmed" && order.payment_status === "paid"
+      ? await buildInvoice(order.id, locale).catch((err) => { console.error("Invoice PDF failed", order.order_number, err); return null; })
+      : null;
+    const email = buildOrderEmail(event, locale, order as unknown as EmailOrder, { shipDate, arrival, link, invoiceAttached: Boolean(invoice) });
     const result = await sendEmail({
       to: order.email,
       ...email,
+      ...(invoice && { attachments: [{ filename: invoice.filename, content: invoice.pdf }] }),
       idempotencyKey: opts.force ? `${orderId}-${event}-${Date.now()}` : `${orderId}-${event}`,
     });
 

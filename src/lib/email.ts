@@ -8,7 +8,10 @@ export type EmailResult = { ok: true; id: string } | { ok: false; error: string;
 
 export const emailConfigured = () => Boolean(process.env.RESEND_API_KEY && process.env.EMAIL_FROM);
 
-export async function sendEmail(msg: { to: string; subject: string; html: string; text: string; idempotencyKey?: string }): Promise<EmailResult> {
+/** A file sent with the email; `content` is the raw bytes (Resend takes them base64-encoded). */
+export type EmailAttachment = { filename: string; content: Uint8Array };
+
+export async function sendEmail(msg: { to: string; subject: string; html: string; text: string; idempotencyKey?: string; attachments?: EmailAttachment[] }): Promise<EmailResult> {
   const apiKey = process.env.RESEND_API_KEY;
   const from = process.env.EMAIL_FROM;
   if (!apiKey || !from) return { ok: false, error: "RESEND_API_KEY or EMAIL_FROM is not set", retryable: false };
@@ -29,9 +32,12 @@ export async function sendEmail(msg: { to: string; subject: string; html: string
         html: msg.html,
         text: msg.text,
         ...(process.env.EMAIL_REPLY_TO && { reply_to: process.env.EMAIL_REPLY_TO }),
+        ...(msg.attachments?.length && {
+          attachments: msg.attachments.map((a) => ({ filename: a.filename, content: Buffer.from(a.content).toString("base64") })),
+        }),
       }),
       cache: "no-store",
-      signal: AbortSignal.timeout(10000),
+      signal: AbortSignal.timeout(msg.attachments?.length ? 20000 : 10000),
     });
     const json = (await res.json().catch(() => null)) as { id?: string; message?: string; name?: string } | null;
     if (res.ok && json?.id) return { ok: true, id: json.id };

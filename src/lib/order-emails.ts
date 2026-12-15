@@ -120,15 +120,15 @@ const COPY: Record<Locale, Record<OrderEvent, (c: Ctx) => { subject: string; tit
   },
 };
 
-const LABELS: Record<Locale, { hi: string; items: string; qty: string; subtotal: string; discount: string; shipping: string; tax: string; total: string; deliverTo: string; view: string; help: string; free: string }> = {
-  en: { hi: "Hi", items: "Your order", qty: "Qty", subtotal: "Subtotal", discount: "Discount", shipping: "Shipping", tax: "VAT (18%)", total: "Total", deliverTo: "Delivering to", view: "View your order", help: "This is an automatic email, so please don't reply. Questions? Contact us on", free: "Free" },
-  sw: { hi: "Habari", items: "Oda yako", qty: "Idadi", subtotal: "Jumla ndogo", discount: "Punguzo", shipping: "Usafirishaji", tax: "VAT (18%)", total: "Jumla", deliverTo: "Inapelekwa kwa", view: "Tazama oda yako", help: "Hii ni barua pepe ya moja kwa moja, tafadhali usiijibu. Una swali? Wasiliana nasi kwa", free: "Bure" },
+const LABELS: Record<Locale, { hi: string; items: string; qty: string; subtotal: string; discount: string; shipping: string; tax: string; total: string; deliverTo: string; view: string; help: string; free: string; invoiceAttached: string }> = {
+  en: { hi: "Hi", items: "Your order", qty: "Qty", subtotal: "Subtotal", discount: "Discount", shipping: "Shipping", tax: "VAT (18%)", total: "Total", deliverTo: "Delivering to", view: "View your order", help: "This is an automatic email, so please don't reply. Questions? Contact us on", free: "Free", invoiceAttached: "Your invoice is attached as a PDF." },
+  sw: { hi: "Habari", items: "Oda yako", qty: "Idadi", subtotal: "Jumla ndogo", discount: "Punguzo", shipping: "Usafirishaji", tax: "VAT (18%)", total: "Jumla", deliverTo: "Inapelekwa kwa", view: "Tazama oda yako", help: "Hii ni barua pepe ya moja kwa moja, tafadhali usiijibu. Una swali? Wasiliana nasi kwa", free: "Bure", invoiceAttached: "Ankara yako imeambatishwa kama PDF." },
 };
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /** Builds the subject, HTML and plain-text versions of one order update email. */
-export function buildOrderEmail(event: OrderEvent, locale: Locale, order: EmailOrder, extra: { shipDate: string | null; arrival: string | null; link: string }) {
+export function buildOrderEmail(event: OrderEvent, locale: Locale, order: EmailOrder, extra: { shipDate: string | null; arrival: string | null; link: string; invoiceAttached?: boolean }) {
   const t = dictionaries[locale];
   const L = LABELS[locale];
   const a = order.shipping_address;
@@ -141,6 +141,7 @@ export function buildOrderEmail(event: OrderEvent, locale: Locale, order: EmailO
     refunded: order.payment_status === "refunded",
   };
   const copy = COPY[locale][event](ctx);
+  if (extra.invoiceAttached) copy.body.push(L.invoiceAttached);
   const showItems = event === "confirmed" || event === "cancelled";
 
   const rows = order.items.map((i) => `
