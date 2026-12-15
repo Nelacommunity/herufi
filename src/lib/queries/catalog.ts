@@ -1,4 +1,5 @@
 import "server-only";
+import type { DepositSettings } from "@/lib/deposits";
 import { cache } from "react";
 import { createPublicClient } from "@/lib/supabase/public";
 import { PAGE_SIZE, type SortValue } from "@/lib/constants";
@@ -215,3 +216,11 @@ export async function getProductShippingOptions(productId: string, price: number
   const { data, error } = await db.rpc("shipping_options", { items: [{ product_id: productId, quantity: 1 }], discounted_subtotal: price });
   return error ? [] : normalizeOptions(data);
 }
+
+/** Deposit settings (payment_settings, 0028). Null before the migration, which simply turns deposits off. */
+export const getDepositSettings = cache(async (): Promise<DepositSettings | null> => {
+  const db = createPublicClient(300);
+  const { data, error } = await db.from("payment_settings").select("deposit_enabled, deposit_percent, deposit_min_total, balance_grace_days").maybeSingle();
+  if (error || !data) return null;
+  return { ...data, deposit_min_total: Number(data.deposit_min_total) };
+});

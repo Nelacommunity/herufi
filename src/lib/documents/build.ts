@@ -17,6 +17,8 @@ const L = {
     item: "Item", qty: "Qty", unit: "Unit price", amount: "Amount",
     subtotal: "Subtotal", discount: "Discount", shipping: "Shipping", tax: "VAT (18%)", total: "Total (TZS)", free: "Free",
     paid: "Paid", unpaid: "Awaiting payment", refunded: "Refunded", cancelled: "Cancelled", wholesale: "Wholesale",
+    depositPaid: "Deposit paid", depositDue: "Deposit due now", balanceDue: "Balance due", balanceOnArrival: "Balance due on arrival", balancePaid: "Balance paid",
+    depositNote: (days: number | null) => `Deposit order: the balance is requested when the order arrives in Tanzania and must be paid${days ? ` within ${days} days of the request` : ""} before delivery; otherwise the order is cancelled and the deposit is not refunded.`,
     endingIn: (brand: string, last4: string) => `${brand} ending ${last4}`,
     notes: {
       invoice: "Thank you for shopping with Herufi. Amounts are in Tanzanian shillings (TZS); VAT is shown separately.",
@@ -36,6 +38,8 @@ const L = {
     item: "Bidhaa", qty: "Idadi", unit: "Bei ya kimoja", amount: "Kiasi",
     subtotal: "Jumla ndogo", discount: "Punguzo", shipping: "Usafirishaji", tax: "VAT (18%)", total: "Jumla (TZS)", free: "Bure",
     paid: "Imelipwa", unpaid: "Inasubiri malipo", refunded: "Imerudishwa", cancelled: "Imeghairiwa", wholesale: "Jumla (wholesale)",
+    depositPaid: "Kianzio kimelipwa", depositDue: "Kianzio cha kulipa sasa", balanceDue: "Salio linalodaiwa", balanceOnArrival: "Salio (oda ikifika)", balancePaid: "Salio limelipwa",
+    depositNote: (days: number | null) => `Oda ya kianzio: salio linaombwa oda ikifika Tanzania na lazima lilipwe${days ? ` ndani ya siku ${days} tangu kuombwa` : ""} kabla ya kuletewa; vinginevyo oda inaghairiwa na kianzio hakirudishwi.`,
     endingIn: (brand: string, last4: string) => `${brand} inayoishia ${last4}`,
     notes: {
       invoice: "Asante kwa kununua Herufi. Kiasi kiko kwa shilingi za Tanzania (TZS); VAT imeonyeshwa peke yake.",
@@ -71,6 +75,7 @@ type InvoiceOrder = {
   id: string; order_number: string; email: string; user_id: string | null; locale: string | null; status: string;
   payment_status: string; payment_method: { brand?: string; last4?: string } | null; delivery_method: string; is_wholesale?: boolean | null;
   subtotal: number; discount: number; coupon_code: string | null; shipping: number; tax: number; total: number; created_at: string;
+  payment_plan?: string | null; deposit_amount?: number | null; balance_amount?: number | null; balance_status?: string | null;
   shipping_address: { full_name?: string; line1?: string; line2?: string | null; city?: string; region?: string | null; phone?: string | null };
   items: { product_name: string; variant: string | null; quantity: number; price: number }[];
 };
@@ -95,12 +100,18 @@ export async function buildInvoice(orderId: string, localeOverride?: Locale): Pr
   }
 
   const paid = order.payment_status === "paid" || order.payment_status === "refunded";
+  const graceDays = order.payment_plan === "deposit"
+    ? ((await db.from("payment_settings").select("balance_grace_days").maybeSingle()).data?.balance_grace_days ?? null)
+    : null;
   const kind: DocKind = paid ? "invoice" : "proforma";
   const number = paid ? invoiceNumber(order.order_number) : `PF-${order.order_number.replace(/^[A-Z]+-/, "")}`;
   const a = order.shipping_address ?? {};
+  const deposit = order.payment_plan === "deposit";
+  const balanceOwed = deposit && (order.balance_status === "not_due" || order.balance_status === "due");
   const stamp: PdfDocument["stamp"] =
     order.payment_status === "refunded" ? { text: t.refunded, tone: "muted" }
     : order.status === "cancelled" ? { text: t.cancelled, tone: "muted" }
+    : paid && balanceOwed ? { text: t.depositPaid, tone: "warning" }
     : paid ? { text: t.paid, tone: "success" }
     : { text: t.unpaid, tone: "warning" };
   const pm = order.payment_method;
@@ -128,8 +139,15 @@ export async function buildInvoice(orderId: string, localeOverride?: Locale): Pr
     ].filter((s): s is string => Boolean(s)),
     columns: { item: t.item, qty: t.qty, unit: t.unit, amount: t.amount },
     lines: order.items.map((i) => ({ name: i.product_name, detail: i.variant, qty: qty(i.quantity), unit: money(i.price), amount: money(Number(i.price) * i.quantity) })),
-    totals: totals(t, order),
-    notes: [paid ? t.notes.invoice : t.notes.proforma, t.notes.questions(BUSINESS.phone, BUSINESS.email)],
+    totals: [
+      ...totals(t, order),
+      ...(deposit ? [
+        paid ? { label: t.depositPaid, value: `-${money(order.deposit_amount)}` } : { label: t.depositDue, value: money(order.deposit_amount), strong: true },
+        order.balance_status === "paid" ? { label: t.balancePaid, value: money(order.balance_amount) }
+          : { label: order.balance_status === "due" ? t.balanceDue : t.balanceOnArrival, value: money(order.balance_amount), strong: paid && balanceOwed },
+      ] : []),
+    ],
+    notes: [paid ? t.notes.invoice : t.notes.proforma, ...(deposit && order.balance_status !== "paid" ? [t.depositNote(graceDays)] : []), t.notes.questions(BUSINESS.phone, BUSINESS.email)],
     footer: `${LEGAL_NAME} · herufi.shop`,
     pageLabel: t.page,
   };

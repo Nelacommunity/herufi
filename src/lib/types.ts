@@ -168,6 +168,14 @@ export interface Order {
   shipping_address: Omit<Address, "id" | "label" | "is_default">;
   payment_method: { brand?: string; last4?: string };
   payment_status: string;
+  /** Deposit payments (0028): absent before the migration. */
+  payment_plan?: "full" | "deposit";
+  deposit_amount?: number | null;
+  balance_amount?: number;
+  balance_status?: "none" | "not_due" | "due" | "paid" | "forfeited";
+  balance_due_at?: string | null;
+  balance_requested_at?: string | null;
+  balance_paid_at?: string | null;
   created_at: string;
   updated_at: string;
   user_id: string | null;

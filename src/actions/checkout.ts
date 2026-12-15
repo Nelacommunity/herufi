@@ -16,6 +16,7 @@ import { after } from "next/server";
 import { cookies } from "next/headers";
 import { rateLimit } from "@/lib/rate-limit";
 import { translateOrderError } from "@/lib/order-errors";
+import { amountDue } from "@/lib/deposits";
 
 const orderSchema = z.object({
   items: z.array(z.object({ product_id: z.uuid(), variant_id: z.uuid().nullable(), quantity: z.number().int().min(1).max(100000) })).min(1, "Your bag is empty").max(50),
@@ -32,11 +33,12 @@ const orderSchema = z.object({
   }),
   coupon: z.string().trim().max(32).optional(),
   saveAddress: z.boolean().optional(),
+  plan: z.enum(["full", "deposit"]).optional(),
 });
 
 export type PlaceOrderInput = z.infer<typeof orderSchema>;
 
-export async function placeOrder(input: PlaceOrderInput): Promise<ActionResult<{ orderNumber: string }>> {
+export async function placeOrder(input: PlaceOrderInput): Promise<ActionResult<{ orderNumber: string; amountDue: number }>> {
   const { t, locale } = await getI18n();
   const e = t.checkout.errors;
   const parsed = orderSchema.safeParse(input);
@@ -44,7 +46,7 @@ export async function placeOrder(input: PlaceOrderInput): Promise<ActionResult<{
     const path = String(parsed.error.issues[0]?.path[0] ?? "");
     return { ok: false, error: path === "email" ? e.email : path === "address" ? e.address : path === "items" ? e.emptyBag : t.errors.checkFields };
   }
-  const { items, email, address, delivery, payment, coupon, saveAddress } = parsed.data;
+  const { items, email, address, delivery, payment, coupon, saveAddress, plan } = parsed.data;
   if (!(await rateLimit("order", 8, 600))) return { ok: false, error: t.errors.tooMany };
 
   const supabase = await createClient();
@@ -80,13 +82,24 @@ export async function placeOrder(input: PlaceOrderInput): Promise<ActionResult<{
     await Promise.allSettled(tasks);
   }
 
-  const orderNumber = (data as { order_number: string }).order_number;
+  const placed = data as { order_number: string; total: number };
+  const orderNumber = placed.order_number;
+  let dueNow = Number(placed.total);
+  // Deposit: the database checks the settings and the minimum again and returns the deposit, or null
+  // if this order can't use one (then it is simply paid in full).
+  if (plan === "deposit") {
+    try {
+      const { data: deposit, error: depositError } = await createAdminClient().rpc("choose_deposit_plan", { p_order_number: orderNumber });
+      if (depositError) console.error("Payments: choose_deposit_plan failed", orderNumber, depositError);
+      else if (deposit != null) dueNow = Number(deposit);
+    } catch (err) { console.error("Payments: choose_deposit_plan failed", orderNumber, err); }
+  }
   // Order update emails are written in the language the shopper checked out in (0020).
   try { await createAdminClient().from("orders").update({ locale }).eq("order_number", orderNumber); } catch { /* emails fall back to Kiswahili */ }
   cookieStore.set(PENDING_ORDER_COOKIE, orderNumber, { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge: 60 * 60 * 24 * 2 });
   updateTag(CATALOG_TAG); // stock and sales counts changed
   after(() => cleanUpFailedOrders()); // tidy up other shoppers' failed checkouts
-  return { ok: true, data: { orderNumber } };
+  return { ok: true, data: { orderNumber, amountDue: dueNow } };
 }
 
 /** place_order raises language-neutral codes (see 0005_tanzania.sql); turn them into the shopper's language. */
@@ -120,7 +133,7 @@ export async function startPayment(input: z.infer<typeof payInput>): Promise<Act
     return { ok: false, error: t.checkout.errors.generic };
   }
   const { data: order } = await db.from("orders")
-    .select("id, total, email, payment_status, shipping_address, payment_attempts")
+    .select("id, total, email, payment_status, payment_plan, deposit_amount, shipping_address, payment_attempts")
     .eq("order_number", orderNumber).eq("email", email.toLowerCase()).maybeSingle();
   if (!order) {
     console.error("Payments: order not found when starting payment (check SUPABASE_SERVICE_ROLE_KEY)", orderNumber);
@@ -135,7 +148,8 @@ export async function startPayment(input: z.infer<typeof payInput>): Promise<Act
   const addr = order.shipping_address as { full_name?: string; line1?: string; city?: string; region?: string; postal_code?: string };
   const [firstname, ...rest] = (addr.full_name ?? "Customer").trim().split(/\s+/);
   const customer = { firstname, lastname: rest.join(" ") || firstname, email: order.email };
-  const amount = Math.round(Number(order.total));
+  // A deposit order collects only the deposit now (0028); the balance is paid later on /pay-balance.
+  const amount = Math.round(amountDue({ ...order, payment_plan: (order as { payment_plan?: string }).payment_plan, deposit_amount: (order as { deposit_amount?: number }).deposit_amount }));
   // SNIPPE_WEBHOOK_URL lets local dev point at a public https tunnel; Snippe rejects non-https URLs.
   const webhook_url = process.env.SNIPPE_WEBHOOK_URL || `${SITE_URL}/api/snippe/webhook`;
   const metadata = { order_number: orderNumber };

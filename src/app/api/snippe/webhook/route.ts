@@ -49,6 +49,11 @@ export async function POST(request: NextRequest) {
     const { data: order } = await db.from("orders").select("id").eq("payment_reference", reference).maybeSingle();
     if (order) after(() => notifyOrder(order.id, "confirmed"));
   }
+  if (settled === "balance_paid") {
+    const { data: order } = await db.from("orders").select("id").eq("balance_reference", reference).maybeSingle();
+    if (order) after(() => notifyOrder(order.id, "balance_paid"));
+  }
+  if (settled === "late_balance") console.error("Snippe: balance paid after the order was cancelled; refund or reinstate it", reference);
   // Money arrived for an order that had already been cancelled (e.g. it expired first): staff must refund or reinstate it.
   if (settled === "late_payment") console.error("Snippe: payment completed for a cancelled order; refund or reinstate it", reference);
   return new NextResponse("OK", { status: 200 });

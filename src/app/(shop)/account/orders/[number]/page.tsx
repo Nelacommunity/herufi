@@ -3,6 +3,10 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, CreditCard, FileText, MapPin, Truck } from "lucide-react";
 import { DocumentActions } from "@/components/documents/document-actions";
+import { BuyAgainButton } from "@/components/bags/saved-bag-actions";
+import { buttonVariants } from "@/components/ui/button";
+import { orderToken } from "@/lib/order-link";
+import { balanceOpen } from "@/lib/deposits";
 import { OrderStatusBadge, OrderTimeline } from "@/components/account/order-status";
 import { createClient } from "@/lib/supabase/server";
 import { getI18n } from "@/i18n/server";
@@ -38,7 +42,10 @@ export default async function OrderDetailPage({ params }: PageProps<"/account/or
           <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">{fmt(a.order, { number: order.order_number })}</h2>
           <p className="mt-1 text-muted">{fmt(a.placedOn, { date: formatDate(order.created_at, "long", locale) })}</p>
         </div>
-        <OrderStatusBadge status={order.status} className="text-sm" />
+        <div className="flex items-center gap-3">
+          {order.payment_status !== "pending" && <BuyAgainButton orderNumber={order.order_number} />}
+          <OrderStatusBadge status={order.status} className="text-sm" />
+        </div>
       </div>
       <div className="rounded-2xl border border-border p-5 sm:p-6"><OrderTimeline status={order.status} shipDate={order.ship_date} /></div>
 
@@ -70,6 +77,30 @@ export default async function OrderDetailPage({ params }: PageProps<"/account/or
           {Number(order.shipping_saved ?? 0) > 0 && <p className="text-right font-medium text-success">{fmt(t.shipping.youSaved, { amount: formatPrice(order.shipping_saved) })}</p>}
         </dl>
       </div>
+      {order.payment_plan === "deposit" && order.payment_status !== "pending" && (
+        <div className={`flex flex-col gap-4 rounded-2xl p-5 sm:flex-row sm:items-center sm:justify-between ${order.balance_status === "due" ? "border border-sale bg-sale-soft" : "bg-surface-2"}`}>
+          <dl className="grid flex-1 grid-cols-2 gap-x-6 gap-y-1 text-sm sm:grid-cols-3">
+            <div><dt className="text-muted">{t.deposit.depositPaid}</dt><dd className="font-medium tabular-nums">{formatPrice(order.deposit_amount)}</dd></div>
+            <div><dt className="text-muted">{order.balance_status === "paid" ? t.deposit.balancePaid : t.deposit.balanceDue}</dt><dd className="font-medium tabular-nums">{formatPrice(order.balance_amount)}</dd></div>
+            <div className="col-span-2 sm:col-span-1">
+              <dt className="sr-only">{t.deposit.balance}</dt>
+              <dd className={order.balance_status === "due" ? "font-medium text-sale" : "text-muted"}>
+                {order.balance_status === "due" && order.balance_due_at ? fmt(t.deposit.balanceDueBy, { date: formatDate(order.balance_due_at, "long", locale) })
+                  : order.balance_status === "not_due" ? t.deposit.balanceNotDue
+                  : order.balance_status === "forfeited" ? t.deposit.balanceForfeited
+                  : order.balance_status === "paid" ? t.deposit.balancePaid : null}
+              </dd>
+            </div>
+          </dl>
+          {balanceOpen(order) && (
+            <Link href={`/pay-balance?order=${encodeURIComponent(order.order_number)}&t=${orderToken(order.order_number)}`}
+              className={buttonVariants({ size: "md", variant: order.balance_status === "due" ? "primary" : "secondary", className: "shrink-0" })}>
+              {t.deposit.payBalance}
+            </Link>
+          )}
+        </div>
+      )}
+
       <div className="flex flex-col gap-4 rounded-2xl border border-border p-5 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex gap-3">
           <FileText className="mt-0.5 h-5 w-5 shrink-0" />

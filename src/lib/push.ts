@@ -19,6 +19,7 @@ const TEXT: Record<"en" | "sw", Record<string, (d: Record<string, unknown>) => {
     group_joined: (d) => ({ title: "Someone joined your group", body: `${d.joined} of ${d.size} people are in for ${d.name}.` }),
     group_complete: (d) => ({ title: "Your group is complete!", body: `You can now buy ${d.name} for ${tsh(d.price)}.` }),
     checkin_reward: (d) => ({ title: "Streak reward unlocked", body: `Use code ${d.code} on your next order.` }),
+    referral_reward: (d) => ({ title: "Your friend ordered: here's your reward", body: `Use code ${d.code} on your next order.` }),
   },
   sw: {
     price_drop: (d) => ({ title: "Bei imeshuka", body: `${d.name} sasa ni ${tsh(d.new_price)} (ilikuwa ${tsh(d.old_price)}).` }),
@@ -26,6 +27,7 @@ const TEXT: Record<"en" | "sw", Record<string, (d: Record<string, unknown>) => {
     group_joined: (d) => ({ title: "Mtu amejiunga na kikundi chako", body: `Watu ${d.joined} kati ya ${d.size} wamejiunga kwa ${d.name}.` }),
     group_complete: (d) => ({ title: "Kikundi chako kimekamilika!", body: `Sasa unaweza kununua ${d.name} kwa ${tsh(d.price)}.` }),
     checkin_reward: (d) => ({ title: "Zawadi ya mfululizo", body: `Tumia msimbo ${d.code} kwenye oda yako ijayo.` }),
+    referral_reward: (d) => ({ title: "Rafiki yako ameagiza: hii hapa zawadi yako", body: `Tumia msimbo ${d.code} kwenye oda yako ijayo.` }),
   },
 };
 
@@ -33,6 +35,7 @@ const TEXT: Record<"en" | "sw", Record<string, (d: Record<string, unknown>) => {
 function urlFor(n: Row) {
   if (n.kind === "group_joined" || n.kind === "group_complete") return `/group/${n.data.code}`;
   if (n.kind === "checkin_reward") return "/account/rewards";
+  if (n.kind === "referral_reward") return "/account/referrals";
   return n.data.slug ? `/product/${n.data.slug}` : "/notifications";
 }
 

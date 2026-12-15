@@ -7,6 +7,9 @@ import { OrderStatusSelect } from "@/components/admin/order-status-select";
 import { ShipDateSelect } from "@/components/admin/ship-batch";
 import { OrderEmails, type OrderEmailRow } from "@/components/admin/order-emails";
 import { DocumentActions } from "@/components/documents/document-actions";
+import { DepositControls } from "@/components/admin/deposit-controls";
+
+const BALANCE_LABEL: Record<string, string> = { none: "Waiting for the deposit", not_due: "Not due yet (in transit)", due: "Requested, unpaid", paid: "Paid", forfeited: "Not paid: deposit kept" };
 import { OrderTimeline } from "@/components/account/order-status";
 import { createClient } from "@/lib/supabase/server";
 import { requirePermission } from "@/lib/auth";
@@ -93,6 +96,19 @@ export default async function AdminOrderDetail({ params }: PageProps<"/admin/ord
             <h2 className="flex items-center gap-2 text-sm font-semibold"><CreditCard className="h-4 w-4" /> Payment</h2>
             <p className="mt-3 text-sm text-muted">{order.payment_method?.brand ?? "Card"} ending in {order.payment_method?.last4 ?? "••••"}</p>
             <p className="mt-1 text-sm">Status: <span className="font-medium capitalize">{order.payment_status}</span></p>
+            {order.payment_plan === "deposit" && (
+              <div className="mt-4 border-t border-border pt-4 text-sm">
+                <p className="font-medium">Deposit order</p>
+                <dl className="mt-2 space-y-1">
+                  <div className="flex justify-between"><dt className="text-muted">Deposit{order.payment_status === "pending" ? " (due now)" : " paid"}</dt><dd className="tabular-nums">{formatPrice(order.deposit_amount)}</dd></div>
+                  <div className="flex justify-between"><dt className="text-muted">Balance</dt><dd className="tabular-nums">{formatPrice(order.balance_amount)}</dd></div>
+                  <div className="flex justify-between"><dt className="text-muted">Balance status</dt><dd className={order.balance_status === "due" ? "font-medium text-sale" : "font-medium"}>{BALANCE_LABEL[order.balance_status ?? "none"]}</dd></div>
+                  {order.balance_status === "due" && order.balance_due_at && <div className="flex justify-between"><dt className="text-muted">Pay by</dt><dd>{formatDate(order.balance_due_at, "long")}</dd></div>}
+                  {order.balance_paid_at && <div className="flex justify-between"><dt className="text-muted">Paid on</dt><dd>{formatDate(order.balance_paid_at, "long")}</dd></div>}
+                </dl>
+                {can(profile, "orders.update") && order.status !== "cancelled" && <DepositControls orderId={order.id} balanceStatus={order.balance_status ?? "none"} />}
+              </div>
+            )}
           </section>
           <section className={card}>
             <h2 className="flex items-center gap-2 text-sm font-semibold"><FileText className="h-4 w-4" /> {order.payment_status === "paid" || order.payment_status === "refunded" ? "Invoice" : "Proforma invoice"}</h2>

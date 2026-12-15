@@ -1,5 +1,6 @@
 import { AdminPageHeader } from "@/components/admin/page-header";
 import { EngagementSettingsForm, type EngagementSettings } from "@/components/admin/engagement-settings";
+import { ReferralSettingsForm, type ReferralSettings } from "@/components/admin/referral-settings";
 import { CouponManager, type Coupon, type CouponStats, type StaffOption } from "@/components/admin/coupon-manager";
 import { createClient } from "@/lib/supabase/server";
 import { requireAdmin } from "@/lib/auth";
@@ -37,6 +38,7 @@ export default async function AdminDiscounts() {
         staff={(staff.data ?? []) as StaffOption[]}
       />
       {rewards.data && <EngagementSettingsForm settings={rewards.data as EngagementSettings} canEdit={manage} />}
+      {rewards.data && "referral_enabled" in rewards.data && <ReferralSettingsForm settings={rewards.data as unknown as ReferralSettings} canEdit={manage} />}
     </>
   );
 }

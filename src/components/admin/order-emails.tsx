@@ -12,6 +12,10 @@ const LABEL: Record<string, string> = {
   shipped: "Shipped to Tanzania",
   delivered: "Delivered",
   cancelled: "Cancelled",
+  balance_due: "Balance requested",
+  balance_reminder: "Balance reminder",
+  balance_paid: "Balance received",
+  balance_forfeited: "Cancelled: balance not paid",
 };
 
 export type OrderEmailRow = { event: string; status: string; attempts: number; last_error: string | null; sent_at: string | null; created_at: string };

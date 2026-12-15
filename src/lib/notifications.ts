@@ -8,6 +8,12 @@ import { INTL_LOCALE, isLocale } from "@/i18n/config";
 import { SITE_URL } from "@/lib/env";
 import { orderToken } from "@/lib/order-link";
 import { buildInvoice } from "@/lib/documents/build";
+import { sendReferralRewardEmail } from "@/lib/referral-email";
+
+/** The private link where a customer (signed in or guest) pays an order's balance. */
+export function balancePayLink(orderNumber: string) {
+  return `${SITE_URL}/pay-balance?order=${encodeURIComponent(orderNumber)}&t=${orderToken(orderNumber)}`;
+}
 
 /** Give up on an email after this many failed attempts. */
 const MAX_ATTEMPTS = 5;
@@ -35,7 +41,7 @@ export async function notifyOrder(orderId: string, event: OrderEvent, opts: { fo
     if (!opts.force && (row.status === "sent" || row.attempts >= MAX_ATTEMPTS)) return;
 
     const { data: order } = await db.from("orders")
-      .select("id, order_number, email, user_id, locale, status, ship_date, delivery_method, payment_status, total, subtotal, discount, shipping, tax, shipping_address, items:order_items(product_name, variant, quantity, price)")
+      .select("id, order_number, email, user_id, locale, status, ship_date, delivery_method, payment_status, payment_plan, deposit_amount, balance_amount, balance_due_at, total, subtotal, discount, shipping, tax, shipping_address, items:order_items(product_name, variant, quantity, price)")
       .eq("id", orderId).maybeSingle();
     if (!order?.email) return;
 
@@ -43,18 +49,23 @@ export async function notifyOrder(orderId: string, event: OrderEvent, opts: { fo
     const intl = INTL_LOCALE[locale];
     const rates = await getShippingRates().catch(() => []);
     // An arrival estimate only makes sense while the order is still on its way.
-    const arrival = event === "delivered" || event === "cancelled" ? null : orderArrival({ ...order, status: "shipped" }, rates, intl);
+    const arrival = event === "delivered" || event === "cancelled" || event.startsWith("balance_") ? null : orderArrival({ ...order, status: "shipped" }, rates, intl);
     const shipDate = order.ship_date ? formatShipDate(order.ship_date, intl, { weekday: "long", day: "numeric", month: "long" }) : null;
     // Guests can't open the account page; the order status page works for them.
-    const link = order.user_id
-      ? `${SITE_URL}/account/orders/${encodeURIComponent(order.order_number)}`
-      : `${SITE_URL}/checkout/success?order=${encodeURIComponent(order.order_number)}&t=${orderToken(order.order_number)}`;
+    const link = event === "balance_due" || event === "balance_reminder"
+      ? balancePayLink(order.order_number)
+      : order.user_id
+        ? `${SITE_URL}/account/orders/${encodeURIComponent(order.order_number)}`
+        : `${SITE_URL}/checkout/success?order=${encodeURIComponent(order.order_number)}&t=${orderToken(order.order_number)}`;
+    const dueBy = order.balance_due_at
+      ? new Intl.DateTimeFormat(intl, { timeZone: "Africa/Dar_es_Salaam", weekday: "long", day: "numeric", month: "long" }).format(new Date(order.balance_due_at))
+      : null;
 
     // The payment confirmation carries the invoice. A PDF problem must not hold back the email itself.
-    const invoice = event === "confirmed" && order.payment_status === "paid"
+    const invoice = (event === "confirmed" || event === "balance_paid") && order.payment_status === "paid"
       ? await buildInvoice(order.id, locale).catch((err) => { console.error("Invoice PDF failed", order.order_number, err); return null; })
       : null;
-    const email = buildOrderEmail(event, locale, order as unknown as EmailOrder, { shipDate, arrival, link, invoiceAttached: Boolean(invoice) });
+    const email = buildOrderEmail(event, locale, order as unknown as EmailOrder, { shipDate, arrival, link, invoiceAttached: Boolean(invoice), dueBy });
     const result = await sendEmail({
       to: order.email,
       ...email,
@@ -67,6 +78,8 @@ export async function notifyOrder(orderId: string, event: OrderEvent, opts: { fo
       : { status: "failed", last_error: result.error.slice(0, 500), attempts: result.retryable ? row.attempts + 1 : MAX_ATTEMPTS },
     ).eq("id", row.id);
     if (!result.ok) console.error("Email: order update failed", order.order_number, event, result.error);
+    // The friend's first paid order may have earned their referrer a reward code (0029).
+    if (event === "confirmed" && !opts.force) await sendReferralRewardEmail(order.id);
   } catch (err) {
     console.error("Email: notifyOrder crashed", orderId, event, err);
   }

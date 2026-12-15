@@ -26,11 +26,13 @@ const card = "rounded-2xl border border-border bg-surface p-5 sm:p-6";
  * `groupDeal` is undefined when the database has no group buying yet (0013_engagement.sql), and `wholesale`
  * when it has no wholesale yet (0026_wholesale.sql); those sections are then hidden.
  */
-export function ProductForm({ product, categories, canEdit = true, canDelete = false, groupDeal, wholesale, sourceUrl = "" }: {
+export function ProductForm({ product, categories, canEdit = true, canDelete = false, groupDeal, wholesale, sourceUrl = "", unitCost = null }: {
   product: Product | null; categories: Category[]; canEdit?: boolean; canDelete?: boolean; groupDeal?: { price: number | null; size: number };
   wholesale?: { enabled: boolean; moq: number; multiple: number; tiers: PriceTier[] };
   /** Supplier link (staff only, from product_sources). */
   sourceUrl?: string;
+  /** Staff-only cost per unit for the profit report (product_sources.unit_cost, 0029). */
+  unitCost?: number | null;
 }) {
   const router = useRouter();
   const [saving, startSave] = useTransition();
@@ -53,6 +55,7 @@ export function ProductForm({ product, categories, canEdit = true, canDelete = f
   const [tiers, setTiers] = useState<{ min_qty: string; price: string }[]>(wholesale?.tiers.map((x) => ({ min_qty: String(x.min_qty), price: String(x.price) })) ?? []);
   const [sku, setSku] = useState(product?.sku ?? "");
   const [source, setSource] = useState(sourceUrl);
+  const [cost, setCost] = useState(unitCost == null ? "" : String(unitCost));
   const [stock, setStock] = useState(product?.stock_quantity.toString() ?? "0");
   const [featured, setFeatured] = useState(product?.is_featured ?? false);
   const [active, setActive] = useState(product?.is_active ?? true);
@@ -125,6 +128,7 @@ export function ProductForm({ product, categories, canEdit = true, canDelete = f
       specifications,
       price: Number(price), compare_at_price: compareAt ? Number(compareAt) : null,
       source_url: source.trim(),
+      unit_cost: cost.trim() ? Number(cost.replace(/[,\s]/g, "")) : null,
       sku: sku || null, stock_quantity: Number(stock) || 0, is_featured: featured, is_active: active,
       weight_kg: Number(weight), length_cm: Number(dims.l), width_cm: Number(dims.w), height_cm: Number(dims.h), shipping_methods: methods,
       ...(groupDeal ? { group_price: groupPrice.trim() ? Number(groupPrice) : null, group_size: Number(groupSize) } : {}),
@@ -349,6 +353,9 @@ export function ProductForm({ product, categories, canEdit = true, canDelete = f
                 <Input id="source_url" type="url" inputMode="url" placeholder="https://detail.1688.com/offer/…" value={source} onChange={(e) => setSource(e.target.value)} />
                 {/^https?:\/\//i.test(source.trim()) && <a href={source.trim()} target="_blank" rel="noreferrer noopener" className="inline-flex h-12 shrink-0 items-center rounded-xl border border-border-strong px-3 text-sm hover:border-foreground">Open</a>}
               </div>
+            </Field>
+            <Field className="mt-4" label="Cost per unit, TSh (staff only)" htmlFor="unit_cost" optional hint="What one unit costs you landed in Tanzania (product + freight + duty). Used for the profit report; customers never see it.">
+              <Input id="unit_cost" inputMode="decimal" placeholder="e.g. 18500" value={cost} onChange={(e) => setCost(e.target.value.replace(/[^\d.,]/g, ""))} />
             </Field>
           </div>
         </section>

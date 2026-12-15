@@ -36,7 +36,7 @@ export default async function AdminWholesale({ searchParams }: PageProps<"/admin
   return (
     <>
       <AdminPageHeader title="Wholesale" description="Approve wholesale accounts. Wholesalers only see wholesale products; everyone else only sees retail products."
-        actions={<Link href="/admin/products?filter=wholesale" className="text-sm font-medium underline underline-offset-4">Wholesale products</Link>} />
+        actions={<div className="flex gap-4"><Link href="/admin/wholesale/requests" className="text-sm font-medium underline underline-offset-4">Price requests</Link><Link href="/admin/products?filter=wholesale" className="text-sm font-medium underline underline-offset-4">Wholesale products</Link></div>} />
 
       <section className="mb-6 rounded-2xl border border-border bg-surface p-5">
         <h2 className="font-semibold">Add a wholesaler</h2>

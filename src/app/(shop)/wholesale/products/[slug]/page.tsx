@@ -5,6 +5,7 @@ import { ArrowLeft } from "lucide-react";
 import { ProductGallery } from "@/components/product/product-gallery";
 import { VariantImageProvider } from "@/components/product/variant-image";
 import { WholesalePurchasePanel } from "@/components/wholesale/wholesale-purchase-panel";
+import { PriceRequestForm } from "@/components/wholesale/price-request-form";
 import { getWholesaleAccess, getWholesaleProduct } from "@/lib/queries/wholesale";
 import { getI18n } from "@/i18n/server";
 
@@ -30,6 +31,7 @@ export default async function WholesaleProductPage({ params }: PageProps<"/whole
           <ProductGallery images={product.images} name={product.name} />
           <div className="min-w-0 lg:sticky lg:top-24 lg:self-start">
             <WholesalePurchasePanel product={product} terms={product.terms} />
+            <PriceRequestForm productId={product.id} suggestedQty={Math.max(product.terms.moq, ...product.terms.tiers.map((x) => x.min_qty)) * 2} />
           </div>
         </div>
       </VariantImageProvider>

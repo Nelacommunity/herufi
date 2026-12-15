@@ -21,6 +21,7 @@ import { MOBILE_MONEY, TZ_REGIONS } from "@/lib/constants";
 import { isTzMobile, type AddressInput } from "@/lib/validation";
 import type { Address } from "@/lib/types";
 import { cn, formatPrice } from "@/lib/utils";
+import { depositEligible, depositFor, type DepositSettings, type PaymentPlan } from "@/lib/deposits";
 import { useI18n } from "@/i18n/client";
 import { fmt } from "@/i18n/config";
 
@@ -29,8 +30,8 @@ type PayKind = "mobile" | "card";
 
 const emptyAddress: AddressInput = { full_name: "", line1: "", line2: "", city: "", region: "Dar es Salaam", postal_code: "", country: "TZ", phone: "" };
 
-export function CheckoutClient({ email: initialEmail, addresses, signedIn }: {
-  email: string | null; addresses: Address[]; signedIn: boolean;
+export function CheckoutClient({ email: initialEmail, addresses, signedIn, deposit }: {
+  email: string | null; addresses: Address[]; signedIn: boolean; deposit: DepositSettings | null;
 }) {
   const router = useRouter();
   const { t } = useI18n();
@@ -54,7 +55,8 @@ export function CheckoutClient({ email: initialEmail, addresses, signedIn }: {
   const [placing, startPlacing] = useTransition();
   const [summaryOpen, setSummaryOpen] = useState(false);
   // Set once the order exists; payment can then be retried without placing a second order.
-  const [pending, setPending] = useState<{ orderNumber: string; waiting: boolean; timedOut: boolean } | null>(null);
+  const [pending, setPending] = useState<{ orderNumber: string; amountDue: number; waiting: boolean; timedOut: boolean } | null>(null);
+  const [plan, setPlan] = useState<PaymentPlan>("full");
   const attempt = useRef(0);
 
   // Options don't depend on the chosen method, so switching method re-prices instantly (see quoteFor).
@@ -63,6 +65,12 @@ export function CheckoutClient({ email: initialEmail, addresses, signedIn }: {
   const delivery = resolveMethod(options, preferred);
   const quote = baseQuote ? quoteFor(baseQuote, delivery) : null;
   useEffect(() => { if (quote) applyQuote(quote.lines); }, [quote, applyQuote]);
+  const d = t.deposit;
+  const canDeposit = Boolean(quote && depositEligible(quote.total, deposit));
+  const effectivePlan: PaymentPlan = canDeposit ? plan : "full";
+  const depositAmount = quote && deposit ? depositFor(quote.total, deposit.deposit_percent) : 0;
+  // What the button charges: fixed once the order exists (the server decided the plan).
+  const dueNow = pending?.amountDue ?? (quote ? (effectivePlan === "deposit" ? depositAmount : quote.total) : 0);
 
   const shippingAddress: AddressInput | null = useMemo(() => {
     if (addressId !== "new") {
@@ -123,7 +131,7 @@ export function CheckoutClient({ email: initialEmail, addresses, signedIn }: {
       window.location.assign(res.data.paymentUrl);
       return;
     }
-    setPending({ orderNumber, waiting: true, timedOut: false });
+    setPending((p) => ({ orderNumber, amountDue: p?.amountDue ?? dueNow, waiting: true, timedOut: false }));
   }
 
   function submit() {
@@ -141,11 +149,12 @@ export function CheckoutClient({ email: initialEmail, addresses, signedIn }: {
           payment,
           coupon: quote?.coupon_code ?? undefined,
           saveAddress: signedIn && addressId === "new" && saveAddress,
+          plan: effectivePlan,
         });
         if (!res.ok) { setSubmitError(res.error); return; }
         // The bag is kept until the payment succeeds, so a failed payment can simply be tried again.
         orderNumber = res.data!.orderNumber;
-        setPending({ orderNumber, waiting: false, timedOut: false });
+        setPending({ orderNumber, amountDue: res.data!.amountDue, waiting: false, timedOut: false });
       }
       await pay(orderNumber);
     });
@@ -280,7 +289,23 @@ export function CheckoutClient({ email: initialEmail, addresses, signedIn }: {
         </StepCard>
 
         <StepCard id={4} step={step} done={done} title={c.steps.payment} editLabel={t.common.edit} onEdit={() => setStep(4)}
-          summary={payment && <p className="flex items-center gap-2">{payKind === "mobile" ? <Smartphone className="h-4 w-4" /> : <CreditCard className="h-4 w-4" />} {payKind === "mobile" ? fmt(c.endingIn, { brand: payment.brand, last4: payment.last4 }) : c.card}</p>}>
+          summary={payment && <p className="flex flex-wrap items-center gap-2">{payKind === "mobile" ? <Smartphone className="h-4 w-4" /> : <CreditCard className="h-4 w-4" />} {payKind === "mobile" ? fmt(c.endingIn, { brand: payment.brand, last4: payment.last4 }) : c.card}{effectivePlan === "deposit" && deposit && <span>· {fmt(d.payDeposit, { percent: deposit.deposit_percent })}</span>}</p>}>
+          {canDeposit && deposit && quote && (
+            <div className="mb-6">
+              <p className="mb-2 text-sm font-medium">{d.howToPay}</p>
+              <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label={d.howToPay}>
+                <OptionCard selected={effectivePlan === "full"} onSelect={() => !pending && setPlan("full")}>
+                  <p className="font-medium">{d.payFull}</p>
+                  <p className="mt-1 text-sm text-muted">{fmt(d.payFullDesc, { amount: formatPrice(quote.total) })}</p>
+                </OptionCard>
+                <OptionCard selected={effectivePlan === "deposit"} onSelect={() => !pending && setPlan("deposit")}>
+                  <p className="font-medium">{fmt(d.payDeposit, { percent: deposit.deposit_percent })}</p>
+                  <p className="mt-1 text-sm text-muted">{fmt(d.payDepositDesc, { deposit: formatPrice(depositAmount), balance: formatPrice(quote.total - depositAmount) })}</p>
+                </OptionCard>
+              </div>
+              {effectivePlan === "deposit" && <p className="mt-3 rounded-xl bg-surface-2 px-4 py-3 text-xs leading-relaxed text-muted">{fmt(d.terms, { days: deposit.balance_grace_days })}</p>}
+            </div>
+          )}
           <p className="mb-5 flex items-center gap-2 rounded-xl bg-accent-soft px-4 py-3 text-sm text-accent">
             <Lock className="h-4 w-4 shrink-0" /> {c.demoNote}
           </p>
@@ -330,6 +355,13 @@ export function CheckoutClient({ email: initialEmail, addresses, signedIn }: {
               </li>
             ))}
           </ul>
+          {effectivePlan === "deposit" && quote && (
+            <dl className="mt-4 space-y-1 rounded-2xl bg-surface-2 p-4 text-sm">
+              <div className="flex justify-between"><dt className="text-muted">{d.orderTotal}</dt><dd className="tabular-nums">{formatPrice(quote.total)}</dd></div>
+              <div className="flex justify-between font-semibold"><dt>{d.dueNow}</dt><dd className="tabular-nums">{formatPrice(dueNow)}</dd></div>
+              <div className="flex justify-between text-muted"><dt>{d.balance} · {d.balanceNotDue.toLowerCase()}</dt><dd className="tabular-nums">{formatPrice(quote.total - dueNow)}</dd></div>
+            </dl>
+          )}
           <BagProblems problems={problems} className="mt-4" />
           {blocked && <p className="mt-4 text-sm text-sale">{problems.length ? null : `${c.unavailable} `}<Link href="/cart" className="underline">{c.updateBag}</Link>.</p>}
           {submitError && <p className="mt-4 rounded-xl bg-sale-soft px-4 py-3 text-sm text-sale" role="alert">{submitError}</p>}
@@ -346,7 +378,7 @@ export function CheckoutClient({ email: initialEmail, addresses, signedIn }: {
             </p>
           )}
           <Button size="lg" className="mt-6 h-14 w-full text-base" loading={placing || Boolean(pending?.waiting)} disabled={blocked || !quote || loading || !quote.shipping_available} onClick={submit}>
-            <Lock className="h-4 w-4" /> {pending ? c.payment.retry : c.placeOrder}{quote ? ` · ${formatPrice(quote.total)}` : ""}
+            <Lock className="h-4 w-4" /> {pending ? c.payment.retry : c.placeOrder}{quote ? ` · ${formatPrice(dueNow)}` : ""}
           </Button>
           <p className="mt-3 text-center text-xs text-muted">
             {agree.map((part, i) => agreeLinks[part] ? <Link key={i} href={agreeLinks[part][0]} className="underline">{agreeLinks[part][1]}</Link> : part)}

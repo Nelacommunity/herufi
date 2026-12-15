@@ -55,6 +55,10 @@ export default async function SuccessPage({ searchParams }: PageProps<"/checkout
     : null);
   const arrival = shipInfo ? orderArrival(shipInfo, await getShippingRates(), INTL_LOCALE[locale]) : null;
   const [bodyBefore, bodyAfter] = s.body.split("{number}");
+  // Deposit orders (0028): say what was paid and what comes later. Not sensitive (amounts only).
+  const depositInfo = paymentStatus === "paid" && orderNumber
+    ? (await createAdminClient().from("orders").select("payment_plan, deposit_amount, balance_amount").eq("order_number", orderNumber).maybeSingle()).data
+    : null;
 
   return (
     <div className="container-page max-w-3xl py-12 sm:py-20">
@@ -65,6 +69,12 @@ export default async function SuccessPage({ searchParams }: PageProps<"/checkout
           <h1 className="mt-6 font-display text-5xl tracking-tight sm:text-6xl">{s.title}</h1>
           <p className="mt-4 text-lg text-muted">{bodyBefore}{orderNumber && <strong className="font-semibold text-foreground">{orderNumber}</strong>}{bodyAfter}</p>
           {arrival && !order && <p className="mt-3 font-medium">{fmt(t.shipping.estimatedArrival, { range: arrival })}</p>}
+          {depositInfo?.payment_plan === "deposit" && (
+            <p className="mx-auto mt-4 max-w-md rounded-2xl bg-surface-2 px-4 py-3 text-sm">
+              <span className="font-medium">{t.deposit.depositPaid}: {formatPrice(depositInfo.deposit_amount)}</span>
+              <br /><span className="text-muted">{t.deposit.balance}: {formatPrice(depositInfo.balance_amount)} · {t.deposit.balanceNotDue.toLowerCase()}</span>
+            </p>
+          )}
         </div>
       ) : cardCancelled ? (
         <div className="text-center animate-fade-up">

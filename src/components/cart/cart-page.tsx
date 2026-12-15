@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils";
 import { bagProblems } from "@/lib/wholesale";
 import { BagProblems } from "@/components/wholesale/bag-problems";
 import { GetQuoteButton } from "@/components/documents/get-quote-button";
+import { SaveBagForm } from "@/components/bags/saved-bag-actions";
 import { useI18n } from "@/i18n/client";
 import { fmt, plural } from "@/i18n/config";
 
@@ -118,6 +119,7 @@ export function CartPage() {
             <p className="mt-4 text-center text-xs text-muted">{c.secureNote}</p>
             <div className="mt-5 border-t border-border pt-5">
               <GetQuoteButton delivery={delivery} coupon={quote?.coupon_code ?? ""} disabled={blocked || loading || !quote} />
+              <SaveBagForm />
             </div>
           </CheckoutSummary>
         </aside>

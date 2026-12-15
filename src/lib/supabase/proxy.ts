@@ -2,6 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { SUPABASE_ANON_KEY, SUPABASE_URL } from "@/lib/env";
 import { isLocale, LOCALE_COOKIE } from "@/i18n/config";
+import { REFERRAL_COOKIE } from "@/lib/referrals";
 
 const PROTECTED = ["/account", "/admin", "/welcome"];
 
@@ -20,8 +21,12 @@ export async function updateSession(request: NextRequest) {
   const lang = request.nextUrl.searchParams.get("lang");
   const forcedLocale = isLocale(lang) ? lang : null;
   if (forcedLocale) request.cookies.set(LOCALE_COOKIE, forcedLocale);
+  // ?ref=CODE (a customer's share link) is remembered for 30 days and claimed after sign-up (ReferralClaim).
+  const ref = request.nextUrl.searchParams.get("ref")?.trim().toUpperCase();
+  const referral = ref && /^[0-9A-Z]{5,12}$/.test(ref) ? ref : null;
   const withLocale = (res: NextResponse) => {
     if (forcedLocale) res.cookies.set(LOCALE_COOKIE, forcedLocale, { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "lax" });
+    if (referral) res.cookies.set(REFERRAL_COOKIE, referral, { path: "/", maxAge: 60 * 60 * 24 * 30, sameSite: "lax" });
     return res;
   };
 

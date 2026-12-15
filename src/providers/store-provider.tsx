@@ -35,6 +35,8 @@ interface StoreValue {
   openCart: () => void;
   closeCart: () => void;
   addToCart: (product: ProductSummary, variant: ProductVariant | null, quantity?: number, opts?: { openDrawer?: boolean; wholesale?: WholesaleTerms }) => void;
+  /** Adds ready-made lines (a past order, a saved bag), merging with lines already in the bag. */
+  addLines: (lines: CartLine[], opts?: { openDrawer?: boolean }) => void;
   setQuantity: (productId: string, variantId: string | null, quantity: number) => void;
   removeLine: (productId: string, variantId: string | null) => void;
   setSavedForLater: (productId: string, variantId: string | null, saved: boolean) => void;
@@ -289,6 +291,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       });
   }, [commitLines, remote, supabase]);
 
+  const addLines = useCallback<StoreValue["addLines"]>((incoming, opts) => {
+    if (!incoming.length) return;
+    let next = [...linesRef.current];
+    for (const line of incoming) {
+      const existing = next.find((l) => sameLine(l, line.productId, line.variantId));
+      const quantity = Math.min(line.maxQuantity, (existing && !existing.savedForLater ? existing.quantity : 0) + line.quantity);
+      const merged = { ...line, quantity, savedForLater: false };
+      next = existing ? next.map((l) => (l === existing ? merged : l)) : [...next, merged];
+      remote(() => supabase.rpc("cart_set_item", { p_product_id: line.productId, p_variant_id: line.variantId, p_quantity: quantity, p_saved_for_later: false }));
+    }
+    commitLines(next);
+    setBump((b) => b + 1);
+    if (opts?.openDrawer ?? true) setCartOpen(true);
+  }, [commitLines, remote, supabase]);
+
   const removeLine = useCallback((productId: string, variantId: string | null) => {
     commitLines(linesRef.current.filter((l) => !sameLine(l, productId, variantId)));
     remote(() => supabase.rpc("cart_set_item", { p_product_id: productId, p_variant_id: variantId, p_quantity: 0 }));
@@ -360,6 +377,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       openCart: () => setCartOpen(true),
       closeCart: () => setCartOpen(false),
       addToCart,
+      addLines,
       setQuantity,
       removeLine,
       setSavedForLater,
@@ -370,7 +388,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       trackView,
       signOut,
     };
-  }, [ready, user, isAdmin, isWholesaler, authReady, lines, bump, wishlist, cartOpen, addToCart, setQuantity, removeLine, setSavedForLater, clearCart, applyQuote, toggleWishlist, trackView, signOut]);
+  }, [ready, user, isAdmin, isWholesaler, authReady, lines, bump, wishlist, cartOpen, addToCart, addLines, setQuantity, removeLine, setSavedForLater, clearCart, applyQuote, toggleWishlist, trackView, signOut]);
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }

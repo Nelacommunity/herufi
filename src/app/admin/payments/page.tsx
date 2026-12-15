@@ -4,6 +4,10 @@ import { requireAdmin } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { SITE_URL } from "@/lib/env";
 import { formatPrice } from "@/lib/utils";
+import { can } from "@/lib/permissions";
+import { createClient } from "@/lib/supabase/server";
+import { DepositSettingsForm } from "@/components/admin/deposit-settings";
+import type { DepositSettings } from "@/lib/deposits";
 
 export const metadata: Metadata = { title: "Payments setup" };
 export const dynamic = "force-dynamic";
@@ -17,7 +21,7 @@ type Check = { label: string; ok: boolean | null; detail: string };
 
 /** Staff-only health check for the Snippe setup: shows what's missing without revealing any secret. */
 export default async function PaymentsCheckPage() {
-  await requireAdmin();
+  const { profile } = await requireAdmin();
   const checks: Check[] = [];
   const webhookUrl = process.env.SNIPPE_WEBHOOK_URL || `${SITE_URL}/api/snippe/webhook`;
 
@@ -74,6 +78,9 @@ export default async function PaymentsCheckPage() {
 
   const icon = (ok: boolean | null) => ok === null ? <CircleAlert className="h-5 w-5 shrink-0 text-muted" /> : ok ? <CheckCircle2 className="h-5 w-5 shrink-0 text-success" /> : <XCircle className="h-5 w-5 shrink-0 text-sale" />;
 
+  const { data: depositRow } = await (await createClient()).from("payment_settings").select("deposit_enabled, deposit_percent, deposit_min_total, balance_grace_days").maybeSingle();
+  const deposit: DepositSettings | null = depositRow ? { ...depositRow, deposit_min_total: Number(depositRow.deposit_min_total) } : null;
+
   return (
     <div className="max-w-4xl space-y-10">
       <div>
@@ -118,6 +125,8 @@ export default async function PaymentsCheckPage() {
           {!events?.data?.length && <li className="text-muted">None. If payments were made, Snippe&apos;s notifications are being rejected or not sent: check the webhook secret.</li>}
         </ul>
       </section>
+      {deposit ? <DepositSettingsForm settings={deposit} canEdit={can(profile, "orders.update")} />
+        : <p className="rounded-2xl bg-surface-2 p-6 text-sm text-muted">Deposit payments need the <code>0028_deposits.sql</code> migration. Run <code>pnpm db:migrate</code>, then reload this page.</p>}
     </div>
   );
 }

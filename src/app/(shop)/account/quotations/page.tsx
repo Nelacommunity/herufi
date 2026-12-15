@@ -30,6 +30,11 @@ export default async function QuotationsPage({ searchParams }: PageProps<"/accou
     .eq("user_id", user.id).order("created_at", { ascending: false }).limit(50);
   const quotes = (data ?? []) as Pick<QuoteRow, "id" | "quote_number" | "items" | "total" | "is_wholesale" | "valid_until" | "created_at">[];
   const today = todayTz();
+  const { data: requestRows } = await supabase.from("price_requests")
+    .select("id, quantity, target_price, message, status, offered_price, reply, created_at, product:products(name, slug)")
+    .eq("user_id", user.id).order("created_at", { ascending: false }).limit(30);
+  const requests = (requestRows ?? []) as unknown as { id: string; quantity: number; status: "open" | "answered" | "closed"; offered_price: number | null; reply: string | null; created_at: string; product: { name: string; slug: string } | null }[];
+  const pr = t.priceRequest;
 
   return (
     <div>
@@ -68,6 +73,26 @@ export default async function QuotationsPage({ searchParams }: PageProps<"/accou
       ) : (
         <EmptyState icon={<FileText />} title={d.noQuotes} description={d.noQuotesDesc}
           action={<Link href="/cart" className={buttonVariants({ size: "lg" })}>{d.goToBag}</Link>} />
+      )}
+      {requests.length > 0 && (
+        <section className="mt-10">
+          <h3 className="text-lg font-semibold">{pr.yourRequests}</h3>
+          <ul className="mt-3 space-y-3">
+            {requests.map((r) => (
+              <li key={r.id} className="rounded-2xl border border-border p-5 text-sm">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    {r.product ? <Link href={`/wholesale/products/${r.product.slug}`} className="font-semibold hover:underline">{r.product.name}</Link> : <p className="font-semibold">—</p>}
+                    <p className="text-muted">{fmt(pr.units, { n: r.quantity.toLocaleString() })} · {formatDate(r.created_at, "short", locale)}</p>
+                  </div>
+                  <span className={cn("rounded-full px-2.5 py-1 text-xs font-medium", r.status === "answered" ? "bg-success/10 text-success" : "bg-surface-2 text-muted")}>{pr[r.status]}</span>
+                </div>
+                {r.offered_price != null && <p className="mt-3 font-medium">{fmt(pr.offered, { price: formatPrice(r.offered_price) })}</p>}
+                {r.reply && <p className="mt-1 whitespace-pre-line text-muted">{r.reply}</p>}
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
     </div>
   );

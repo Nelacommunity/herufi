@@ -10,7 +10,11 @@ import { CATALOG_TAG } from "@/lib/supabase/public";
 import { ORDER_STATUSES, ORDER_STATUS_LABEL } from "@/lib/constants";
 import { SHIP_DAYS } from "@/lib/shipping";
 import type { ActionResult, OrderStatus } from "@/lib/types";
-import { slugify } from "@/lib/utils";
+import { formatPrice, slugify } from "@/lib/utils";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { emailConfigured, sendEmail } from "@/lib/email";
+import { simpleEmail } from "@/lib/simple-email";
+import { SITE_URL } from "@/lib/env";
 import { sendPendingPushes } from "@/lib/push";
 import { consistentOptions } from "@/lib/variant-options";
 import { notifyOrder } from "@/lib/notifications";
@@ -98,13 +102,15 @@ const productSchema = z.object({
   variants: z.array(variantSchema).max(50),
   // Supplier page (1688, Taobao, Alibaba…). Staff only: stored in product_sources, never on products.
   source_url: z.string().trim().max(2000).refine((v) => v === "" || /^https?:\/\/\S+$/i.test(v), "Enter a full supplier link starting with http:// or https://").optional(),
+  // Staff-only landed cost per unit, for the profit report (0029). Null = not set.
+  unit_cost: z.number().min(0, "Cost can't be negative").max(MAX_PRICE, tooHigh).nullable().optional(),
 });
 export type ProductPayload = z.input<typeof productSchema>;
 
 export async function saveProduct(payload: ProductPayload): Promise<ActionResult<{ id: string }>> {
   const parsed = productSchema.safeParse(payload);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Please check the form." };
-  const { id, images, variants, group_price, group_size, source_url, is_wholesale, moq, order_multiple, price_tiers, ...p } = parsed.data;
+  const { id, images, variants, group_price, group_size, source_url, unit_cost, is_wholesale, moq, order_multiple, price_tiers, ...p } = parsed.data;
   const tiers = [...(price_tiers ?? [])].sort((a, b) => a.min_qty - b.min_qty);
   if (is_wholesale) {
     const m = moq ?? 1;
@@ -184,12 +190,18 @@ export async function saveProduct(payload: ProductPayload): Promise<ActionResult
       } else if (error) throw error;
     }
 
-    // Supplier link (0019). Undefined = form didn't send it (leave as is); "" = remove it.
+    // Supplier link (0019) and unit cost (0029). Undefined = form didn't send it (leave as is); "" / null = remove it.
     if (source_url !== undefined) {
       const { data: { user } } = await supabase.auth.getUser();
-      const { error } = source_url
-        ? await supabase.from("product_sources").upsert({ product_id: productId!, source_url, updated_by: user?.id ?? null, updated_at: new Date().toISOString() })
+      const row: Record<string, unknown> = { product_id: productId!, source_url: source_url || null, updated_by: user?.id ?? null, updated_at: new Date().toISOString() };
+      let { error } = source_url || unit_cost != null
+        ? await supabase.from("product_sources").upsert(unit_cost !== undefined ? { ...row, unit_cost } : row)
         : await supabase.from("product_sources").delete().eq("product_id", productId!);
+      // Before 0029 the cost column doesn't exist (and the link is required): save the link alone.
+      if (error && (error.code === "PGRST204" || error.code === "42703" || error.code === "23502")) {
+        if (unit_cost != null) throw new Error("Product costs need the 0029_referrals_bags_costs.sql migration. Run pnpm db:migrate first.");
+        ({ error } = source_url ? await supabase.from("product_sources").upsert(row) : await supabase.from("product_sources").delete().eq("product_id", productId!));
+      }
       if (error?.code === "42P01" || error?.code === "PGRST205") {
         if (source_url) throw new Error("The supplier link needs the 0019_product_sources.sql migration. Run pnpm db:migrate first.");
       } else if (error) throw error;
@@ -307,6 +319,7 @@ export async function updateOrderStatus(id: string, status: string): Promise<Act
       update.payment_status = cur?.payment_status === "paid" ? "refunded" : "failed";
     }
     const { error } = await supabase.from("orders").update(update).eq("id", id);
+    if (error?.message?.includes("BALANCE_UNPAID")) return { ok: false, error: "This is a deposit order and the balance isn't paid yet. Request the balance first; it can be delivered once it's paid." };
     if (error) return fail(error, "We couldn't update this order.");
     // Email the customer when the order actually moves (a cancelled order only if it had been paid).
     const changed = cur && cur.status !== status;
@@ -555,5 +568,142 @@ export async function resendOrderEmail(orderId: string, event: string): Promise<
     await notifyOrder(orderId, event as OrderEvent, { force: true });
     revalidatePath(`/admin/orders/${orderId}`);
     return { ok: true, message: "Email sent again" };
+  });
+}
+
+// Deposits (0028) -------------------------------------------------------------
+
+/** The order reached Tanzania: ask the customer for the balance (email with a pay link). */
+export async function requestBalance(orderId: string): Promise<ActionResult> {
+  if (!z.uuid().safeParse(orderId).success) return { ok: false, error: "Unknown order" };
+  return guarded(async () => {
+    const supabase = await admin("orders.update");
+    const { error } = await supabase.rpc("admin_request_balance", { p_order_id: orderId });
+    if (error?.message?.includes("BALANCE_ALREADY")) return { ok: false, error: "The balance was already requested or paid." };
+    if (error?.message?.includes("NOT_A_DEPOSIT_ORDER")) return { ok: false, error: "Only paid, active deposit orders have a balance to request." };
+    if (error) return fail(error, "We couldn't request the balance.");
+    after(() => notifyOrder(orderId, "balance_due"));
+    revalidatePath("/admin/orders", "layout");
+    return { ok: true, message: "Balance requested; the customer has been emailed a pay link" };
+  });
+}
+
+/** Give the customer more days to pay the balance. */
+export async function extendBalance(orderId: string, days: number): Promise<ActionResult> {
+  if (!z.uuid().safeParse(orderId).success || !Number.isInteger(days) || days < 1 || days > 60) return { ok: false, error: "Choose 1 to 60 days" };
+  return guarded(async () => {
+    const supabase = await admin("orders.update");
+    const { error } = await supabase.rpc("admin_extend_balance", { p_order_id: orderId, p_days: days });
+    if (error?.message?.includes("NOT_DUE")) return { ok: false, error: "Only a requested, unpaid balance can be extended." };
+    if (error) return fail(error, "We couldn't extend the deadline.");
+    revalidatePath("/admin/orders", "layout");
+    return { ok: true, message: `Deadline moved ${days} day${days === 1 ? "" : "s"} later` };
+  });
+}
+
+const depositSchema = z.object({
+  deposit_enabled: z.literal("on").optional(),
+  deposit_percent: z.coerce.number().int().min(10, "Deposit must be 10% to 90%").max(90, "Deposit must be 10% to 90%"),
+  deposit_min_total: z.coerce.number().min(0, "Minimum can't be negative").max(1_000_000_000),
+  balance_grace_days: z.coerce.number().int().min(3, "Grace period must be 3 to 60 days").max(60, "Grace period must be 3 to 60 days"),
+});
+
+export async function saveDepositSettings(_: ActionResult | null, formData: FormData): Promise<ActionResult> {
+  const parsed = depositSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
+  return guarded(async () => {
+    const supabase = await admin("orders.update");
+    const { deposit_enabled, ...rest } = parsed.data;
+    const { data, error } = await supabase.from("payment_settings")
+      .update({ ...rest, deposit_enabled: deposit_enabled === "on", updated_at: new Date().toISOString() })
+      .eq("id", true).select("id");
+    if (error) return fail(error, "We couldn't save these settings.");
+    if (!data?.length) return { ok: false, error: "You do not have permission to do that." };
+    updateTag(CATALOG_TAG);
+    revalidatePath("/admin/payments");
+    revalidatePath("/checkout");
+    return { ok: true, message: "Deposit settings saved" };
+  });
+}
+
+// Wholesale price requests (0029) ----------------------------------------------
+
+const answerSchema = z.object({
+  id: z.uuid(),
+  offeredPrice: z.number().positive().max(1_000_000_000).nullable(),
+  reply: z.string().trim().max(2000),
+  status: z.enum(["answered", "closed"]),
+});
+
+/** Staff reply to a wholesaler's price request; the customer is emailed the answer. */
+export async function answerPriceRequest(input: z.infer<typeof answerSchema>): Promise<ActionResult> {
+  const parsed = answerSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
+  const { id, offeredPrice, reply, status } = parsed.data;
+  if (status === "answered" && offeredPrice == null && !reply) return { ok: false, error: "Add a price or a reply." };
+  return guarded(async () => {
+    const supabase = await admin("wholesale.manage");
+    const { error } = await supabase.rpc("admin_answer_price_request", { p_id: id, p_offered_price: offeredPrice, p_reply: reply, p_status: status });
+    if (error) return fail(error, "We couldn't save the reply.");
+    if (status === "answered") after(() => emailPriceAnswer(id));
+    revalidatePath("/admin/wholesale/requests");
+    return { ok: true, message: status === "answered" ? "Reply sent to the customer" : "Request closed" };
+  });
+}
+
+async function emailPriceAnswer(id: string) {
+  try {
+    if (!emailConfigured()) return;
+    const db = createAdminClient();
+    const { data: r } = await db.from("price_requests").select("user_id, quantity, offered_price, reply, product:products(name, slug)").eq("id", id).maybeSingle();
+    if (!r) return;
+    const [{ data: profile }, { data: last }] = await Promise.all([
+      db.from("profiles").select("email, full_name").eq("user_id", r.user_id).maybeSingle(),
+      db.from("orders").select("locale").eq("user_id", r.user_id).order("created_at", { ascending: false }).limit(1).maybeSingle(),
+    ]);
+    if (!profile?.email) return;
+    const lang = last?.locale === "en" ? "en" : "sw";
+    const product = (r.product as unknown as { name: string; slug: string } | null);
+    const qty = Number(r.quantity).toLocaleString("en-US");
+    const price = r.offered_price != null ? formatPrice(r.offered_price) : null;
+    const msg = lang === "sw"
+      ? simpleEmail({ lang, name: profile.full_name, subject: `Bei ya ${product?.name ?? "ombi lako"}`, title: "Tumejibu ombi lako la bei",
+          paragraphs: [`Ombi: vipande ${qty} vya ${product?.name ?? ""}.`, ...(price ? [`Bei yetu: ${price} kwa kimoja.`] : []), ...(r.reply ? [r.reply] : [])],
+          cta: "Tazama ombi", link: `${SITE_URL}/account/quotations` })
+      : simpleEmail({ lang, name: profile.full_name, subject: `Your price for ${product?.name ?? "your request"}`, title: "We've answered your price request",
+          paragraphs: [`Request: ${qty} units of ${product?.name ?? ""}.`, ...(price ? [`Our price: ${price} per unit.`] : []), ...(r.reply ? [r.reply] : [])],
+          cta: "View your request", link: `${SITE_URL}/account/quotations` });
+    const res = await sendEmail({ to: profile.email, ...msg });
+    if (!res.ok) console.error("Email: price request reply failed", id, res.error);
+  } catch (err) {
+    console.error("Email: price request reply crashed", id, err);
+  }
+}
+
+// Referral programme (0029) -----------------------------------------------------
+
+const referralSchema = z.object({
+  referral_enabled: z.literal("on").optional(),
+  referral_friend_type: z.enum(["percentage", "fixed"]),
+  referral_friend_value: z.coerce.number().positive("Discounts must be greater than 0").max(1_000_000),
+  referral_reward_type: z.enum(["percentage", "fixed"]),
+  referral_reward_value: z.coerce.number().positive("Rewards must be greater than 0").max(1_000_000),
+  referral_min_subtotal: z.coerce.number().min(0).max(100_000_000),
+  referral_coupon_days: z.coerce.number().int().min(1, "Codes must last 1 to 365 days").max(365, "Codes must last 1 to 365 days"),
+}).refine((s) => (s.referral_friend_type !== "percentage" || s.referral_friend_value <= 100) && (s.referral_reward_type !== "percentage" || s.referral_reward_value <= 100), { message: "Percentage can't exceed 100" });
+
+export async function saveReferralSettings(_: ActionResult | null, formData: FormData): Promise<ActionResult> {
+  const parsed = referralSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
+  return guarded(async () => {
+    const supabase = await admin("discounts.manage");
+    const { referral_enabled, ...rest } = parsed.data;
+    const { data, error } = await supabase.from("engagement_settings")
+      .update({ ...rest, referral_enabled: referral_enabled === "on", updated_at: new Date().toISOString() })
+      .eq("id", true).select("id");
+    if (error) return fail(error, "We couldn't save these settings.");
+    if (!data?.length) return { ok: false, error: "You do not have permission to do that." };
+    revalidatePath("/admin/discounts");
+    return { ok: true, message: "Invite programme saved" };
   });
 }

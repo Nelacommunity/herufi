@@ -3,6 +3,7 @@ import { after } from "next/server";
 import { notifyOrder } from "@/lib/notifications";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getSnippePayment } from "@/lib/snippe";
+import { amountDue } from "@/lib/deposits";
 
 export type PaymentState = "paid" | "pending" | "failed" | "not_found" | "error";
 
@@ -23,7 +24,7 @@ export async function checkOrderPayment(orderNumber: string, email?: string): Pr
     return "error";
   }
 
-  let query = db.from("orders").select("id, payment_status, payment_reference, total").eq("order_number", orderNumber.slice(0, 32));
+  let query = db.from("orders").select("id, payment_status, payment_reference, total, payment_plan, deposit_amount").eq("order_number", orderNumber.slice(0, 32));
   if (email) query = query.eq("email", email.trim().toLowerCase());
   const { data: order, error } = await query.maybeSingle();
   if (error) {
@@ -40,8 +41,9 @@ export async function checkOrderPayment(orderNumber: string, email?: string): Pr
 
   if (remote.status === "completed") {
     // Only settle when the amount Snippe collected matches the order (when Snippe reports it).
-    if (remote.amount != null && Math.round(remote.amount) !== Math.round(Number(order.total))) {
-      console.error("Payments: amount mismatch", orderNumber, remote.amount, order.total);
+    const expected = amountDue({ ...order, payment_status: "pending" });
+    if (remote.amount != null && Math.round(remote.amount) !== Math.round(expected)) {
+      console.error("Payments: amount mismatch", orderNumber, remote.amount, expected);
       return "pending";
     }
     const { data, error: settleError } = await db.rpc("settle_order_payment", { p_reference: order.payment_reference, p_outcome: "paid" });
@@ -124,4 +126,63 @@ export async function cleanUpFailedOrders(limit = 20): Promise<{ deleted: number
 /** Runs the clean-up but gives up waiting after `ms`, so a slow Snippe never stalls a page. */
 export async function cleanUpFailedOrdersQuickly(ms = 4000) {
   await Promise.race([cleanUpFailedOrders(), new Promise((r) => setTimeout(r, ms))]);
+}
+
+export type BalanceState = "paid" | "pending" | "failed" | "none" | "not_found" | "error";
+
+/**
+ * The state of an order's balance payment (0028), with the same Snippe fallback as checkOrderPayment:
+ * a started balance payment that Snippe reports as finished is settled here if the webhook was missed.
+ */
+export async function checkBalancePayment(orderNumber: string): Promise<BalanceState> {
+  try {
+    const db = createAdminClient();
+    const { data: order } = await db.from("orders").select("id, balance_status, balance_reference, balance_amount").eq("order_number", orderNumber.slice(0, 32)).maybeSingle();
+    if (!order) return "not_found";
+    if (order.balance_status === "paid") return "paid";
+    if (!order.balance_reference) return "none";
+    const remote = await getSnippePayment(order.balance_reference);
+    if (!remote || remote.status === "pending") return "pending";
+    if (remote.status === "completed") {
+      if (remote.amount != null && Math.round(remote.amount) !== Math.round(Number(order.balance_amount))) {
+        console.error("Payments: balance amount mismatch", orderNumber, remote.amount, order.balance_amount);
+        return "pending";
+      }
+      const { data, error } = await db.rpc("settle_order_payment", { p_reference: order.balance_reference, p_outcome: "paid" });
+      if (error) { console.error("Payments: settle balance failed", orderNumber, error); return "pending"; }
+      if (data === "balance_paid") after(() => notifyOrder(order.id, "balance_paid"));
+      if (data === "late_balance") console.error("Payments: balance paid after the order was cancelled; refund or reinstate it", orderNumber);
+      return "paid";
+    }
+    await db.rpc("settle_order_payment", { p_reference: order.balance_reference, p_outcome: "failed" });
+    return "failed";
+  } catch (err) {
+    console.error("Payments: balance check failed", orderNumber, err);
+    return "error";
+  }
+}
+
+/**
+ * Daily (cron): settle balance payments Snippe finished without a webhook, remind customers whose balance
+ * is due within 3 days, and cancel orders past the deadline (deposit kept). Never throws.
+ */
+export async function processBalances(): Promise<{ reminded: number; forfeited: number }> {
+  let reminded = 0;
+  let forfeited = 0;
+  try {
+    const db = createAdminClient();
+    const { data: open } = await db.from("orders").select("order_number").eq("balance_status", "due").not("balance_reference", "is", null).limit(100);
+    for (const o of open ?? []) await checkBalancePayment(o.order_number);
+
+    const { data: remind, error: remindError } = await db.rpc("balances_to_remind");
+    if (remindError) { if (remindError.code !== "PGRST202") console.error("Payments: balances_to_remind failed", remindError); return { reminded, forfeited }; }
+    for (const id of (remind ?? []) as string[]) { await notifyOrder(id, "balance_reminder"); reminded++; }
+
+    const { data: gone, error } = await db.rpc("forfeit_overdue_balances");
+    if (error) console.error("Payments: forfeit_overdue_balances failed", error);
+    for (const id of (gone ?? []) as string[]) { await notifyOrder(id, "balance_forfeited"); forfeited++; }
+  } catch (err) {
+    console.error("Payments: processBalances failed", err);
+  }
+  return { reminded, forfeited };
 }

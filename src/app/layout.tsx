@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono, Instrument_Serif } from "next/font/google";
 import { Toaster } from "sonner";
 import { StoreProvider } from "@/providers/store-provider";
+import { ReferralClaim } from "@/components/referrals/referral-claim";
 import { UIProvider } from "@/providers/ui-provider";
 import { I18nProvider } from "@/i18n/client";
 import { getI18n } from "@/i18n/server";
@@ -62,6 +63,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
           <StoreProvider>
             <UIProvider>
               {children}
+              <ReferralClaim />
               <Toaster
                 position="bottom-center"
                 offset={{ bottom: 88 }}
