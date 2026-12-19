@@ -7,19 +7,15 @@ import { createClient } from "@/lib/supabase/server";
 import { assertAdmin, assertSuperAdmin } from "@/lib/auth";
 import { PERMISSIONS, type Permission } from "@/lib/permissions";
 import { CATALOG_TAG } from "@/lib/supabase/public";
-import { ORDER_STATUSES, ORDER_STATUS_LABEL } from "@/lib/constants";
 import { SHIP_DAYS } from "@/lib/shipping";
-import type { ActionResult, OrderStatus } from "@/lib/types";
-import { formatPrice, slugify } from "@/lib/utils";
-import { createAdminClient } from "@/lib/supabase/admin";
-import { emailConfigured, sendEmail } from "@/lib/email";
-import { simpleEmail } from "@/lib/simple-email";
-import { SITE_URL } from "@/lib/env";
+import type { ActionResult } from "@/lib/types";
+import { slugify } from "@/lib/utils";
 import { sendPendingPushes } from "@/lib/push";
 import { consistentOptions } from "@/lib/variant-options";
 import { toReport, USED_GRADES, usedProblems } from "@/lib/used";
 import { notifyOrder } from "@/lib/notifications";
-import { releaseUnpaidOrder } from "@/lib/payments";
+import { setOrderStatus } from "@/lib/admin-orders";
+import { emailPriceAnswer } from "@/lib/price-request-email";
 import { ORDER_EVENTS, type OrderEvent } from "@/lib/order-emails";
 
 /**
@@ -346,34 +342,12 @@ export async function reorderCategories(ids: string[]): Promise<ActionResult> {
 // Orders ---------------------------------------------------------------------
 
 export async function updateOrderStatus(id: string, status: string): Promise<ActionResult> {
-  if (!ORDER_STATUSES.includes(status as never)) return { ok: false, error: "Unknown status" };
   return guarded(async () => {
     const supabase = await admin("orders.update");
-    const update: Record<string, string> = { status };
-    const { data: cur } = await supabase.from("orders").select("order_number, status, payment_status").eq("id", id).maybeSingle();
-    // Cancelling an unpaid order: give its stock and coupon back (after checking Snippe it wasn't paid).
-    if (status === "cancelled" && cur?.payment_status === "pending") {
-      const result = await releaseUnpaidOrder(cur.order_number);
-      revalidatePath("/admin/orders", "layout");
-      revalidatePath("/admin");
-      if (result === "paid") return { ok: false, error: "Snippe shows this order as paid, so it was marked paid instead of cancelled." };
-      if (result === "error") return { ok: false, error: "We couldn't cancel this order. Check Admin → Payments." };
-      return { ok: true, message: "Unpaid order cancelled and its stock returned" };
-    }
-    if (status === "cancelled") {
-      // Only money that was actually received is refunded; an unpaid order is just closed.
-      update.payment_status = cur?.payment_status === "paid" ? "refunded" : "failed";
-    }
-    const { error } = await supabase.from("orders").update(update).eq("id", id);
-    if (error?.message?.includes("BALANCE_UNPAID")) return { ok: false, error: "This is a deposit order and the balance isn't paid yet. Request the balance first; it can be delivered once it's paid." };
-    if (error) return fail(error, "We couldn't update this order.");
-    // Email the customer when the order actually moves (a cancelled order only if it had been paid).
-    const changed = cur && cur.status !== status;
-    const emailable = ORDER_EVENTS.includes(status as OrderEvent) && (status !== "cancelled" || cur?.payment_status === "paid");
-    if (changed && emailable) after(() => notifyOrder(id, status as OrderEvent));
+    const result = await setOrderStatus(supabase, id, status);
     revalidatePath("/admin/orders", "layout");
     revalidatePath("/admin");
-    return { ok: true, message: `Order marked as ${ORDER_STATUS_LABEL[status as OrderStatus].toLowerCase()}` };
+    return result;
   });
 }
 
@@ -697,34 +671,6 @@ export async function answerPriceRequest(input: z.infer<typeof answerSchema>): P
   });
 }
 
-async function emailPriceAnswer(id: string) {
-  try {
-    if (!emailConfigured()) return;
-    const db = createAdminClient();
-    const { data: r } = await db.from("price_requests").select("user_id, quantity, offered_price, reply, product:products(name, slug)").eq("id", id).maybeSingle();
-    if (!r) return;
-    const [{ data: profile }, { data: last }] = await Promise.all([
-      db.from("profiles").select("email, full_name").eq("user_id", r.user_id).maybeSingle(),
-      db.from("orders").select("locale").eq("user_id", r.user_id).order("created_at", { ascending: false }).limit(1).maybeSingle(),
-    ]);
-    if (!profile?.email) return;
-    const lang = last?.locale === "en" ? "en" : "sw";
-    const product = (r.product as unknown as { name: string; slug: string } | null);
-    const qty = Number(r.quantity).toLocaleString("en-US");
-    const price = r.offered_price != null ? formatPrice(r.offered_price) : null;
-    const msg = lang === "sw"
-      ? simpleEmail({ lang, name: profile.full_name, subject: `Bei ya ${product?.name ?? "ombi lako"}`, title: "Tumejibu ombi lako la bei",
-          paragraphs: [`Ombi: vipande ${qty} vya ${product?.name ?? ""}.`, ...(price ? [`Bei yetu: ${price} kwa kimoja.`] : []), ...(r.reply ? [r.reply] : [])],
-          cta: "Tazama ombi", link: `${SITE_URL}/account/quotations` })
-      : simpleEmail({ lang, name: profile.full_name, subject: `Your price for ${product?.name ?? "your request"}`, title: "We've answered your price request",
-          paragraphs: [`Request: ${qty} units of ${product?.name ?? ""}.`, ...(price ? [`Our price: ${price} per unit.`] : []), ...(r.reply ? [r.reply] : [])],
-          cta: "View your request", link: `${SITE_URL}/account/quotations` });
-    const res = await sendEmail({ to: profile.email, ...msg });
-    if (!res.ok) console.error("Email: price request reply failed", id, res.error);
-  } catch (err) {
-    console.error("Email: price request reply crashed", id, err);
-  }
-}
 
 // Referral programme (0029) -----------------------------------------------------
 

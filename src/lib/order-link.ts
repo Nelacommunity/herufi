@@ -32,3 +32,19 @@ export function validQuoteToken(quoteNumber: string, token: string | null | unde
   const b = Buffer.from(quoteToken(quoteNumber));
   return a.length === b.length && timingSafeEqual(a, b);
 }
+
+/**
+ * Short-lived signed link for staff documents (packing slips, labels) opened from the Herufi Admin app's
+ * browser, which has no website session. `scope` names exactly what may be opened, e.g. "order:<id>:label".
+ */
+export function staffLinkSig(scope: string, expires: number) {
+  return createHmac("sha256", secret()).update(`staff:${scope}:${expires}`).digest("base64url").slice(0, 32);
+}
+
+export function validStaffLink(scope: string, expires: string | null, sig: string | null) {
+  const exp = Number(expires);
+  if (!sig || !Number.isFinite(exp) || exp < Date.now() || !secret()) return false;
+  const a = Buffer.from(sig);
+  const b = Buffer.from(staffLinkSig(scope, exp));
+  return a.length === b.length && timingSafeEqual(a, b);
+}
