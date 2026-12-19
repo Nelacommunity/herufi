@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Search, Ship } from "lucide-react";
+import { Printer, Search, Ship, Tag } from "lucide-react";
 import { AdminPageHeader } from "@/components/admin/page-header";
 import { OrderStatusBadge } from "@/components/account/order-status";
 import { DispatchBatchButton } from "@/components/admin/ship-batch";
@@ -72,6 +72,8 @@ export default async function AdminOrders({ searchParams }: PageProps<"/admin/or
             <div className="mt-4 flex flex-wrap gap-2">
               {can(profile, "orders.update") && <DispatchBatchButton date={due} ready={ready.count ?? 0} waiting={late.count ?? 0} />}
               <Link href={href({ batch: due, status: null })} className={buttonVariants({ variant: "secondary", size: "sm" })}>View orders</Link>
+              <a href={`/api/admin/packing-slips?batch=${due}`} target="_blank" rel="noopener" className={buttonVariants({ variant: "secondary", size: "sm" })}><Printer className="h-4 w-4" /> Packing slips</a>
+              <a href={`/api/admin/packing-slips?batch=${due}&format=label`} target="_blank" rel="noopener" className={buttonVariants({ variant: "secondary", size: "sm" })}><Tag className="h-4 w-4" /> Labels</a>
             </div>
           </section>
         )}
@@ -80,7 +82,10 @@ export default async function AdminOrders({ searchParams }: PageProps<"/admin/or
           <h2 className="mt-1 flex items-center gap-2 text-lg font-semibold"><Ship className="h-5 w-5" /> {day(upcoming)} batch</h2>
           <p className="mt-2 text-sm text-muted"><strong className="text-foreground">{packed.count ?? 0} packed</strong> in the warehouse · <strong className="text-foreground">{awaiting.count ?? 0}</strong> awaiting arrival</p>
           <p className="mt-1 text-xs text-subtle">Orders placed until {day(shipCutoff(upcoming))} join this batch; later ones ship with the following one.</p>
-          <Link href={href({ batch: upcoming, status: null })} className={cn(buttonVariants({ variant: "secondary", size: "sm" }), "mt-4")}>View orders</Link>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Link href={href({ batch: upcoming, status: null })} className={buttonVariants({ variant: "secondary", size: "sm" })}>View orders</Link>
+            {(packed.count ?? 0) + (awaiting.count ?? 0) > 0 && <><a href={`/api/admin/packing-slips?batch=${upcoming}`} target="_blank" rel="noopener" className={buttonVariants({ variant: "secondary", size: "sm" })}><Printer className="h-4 w-4" /> Packing slips</a><a href={`/api/admin/packing-slips?batch=${upcoming}&format=label`} target="_blank" rel="noopener" className={buttonVariants({ variant: "secondary", size: "sm" })}><Tag className="h-4 w-4" /> Labels</a></>}
+          </div>
         </section>
       </div>
       <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">

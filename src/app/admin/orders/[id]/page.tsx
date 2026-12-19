@@ -1,7 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, CreditCard, FileText, Mail, MapPin, Truck, User } from "lucide-react";
+import { ArrowLeft, CreditCard, FileText, Mail, Printer, Tag, MapPin, Truck, User } from "lucide-react";
 import { AdminPageHeader } from "@/components/admin/page-header";
 import { OrderStatusSelect } from "@/components/admin/order-status-select";
 import { ShipDateSelect } from "@/components/admin/ship-batch";
@@ -114,6 +114,8 @@ export default async function AdminOrderDetail({ params }: PageProps<"/admin/ord
             <h2 className="flex items-center gap-2 text-sm font-semibold"><FileText className="h-4 w-4" /> {order.payment_status === "paid" || order.payment_status === "refunded" ? "Invoice" : "Proforma invoice"}</h2>
             <p className="mt-1 text-sm text-muted">{order.payment_status === "paid" || order.payment_status === "refunded" ? "Sent automatically with the payment confirmation." : "Becomes the invoice once the order is paid."}</p>
             <DocumentActions kind="invoice" number={order.order_number} downloadLabel="PDF" emailLabel="Email to customer" size="xs" className="mt-3" />
+            <a href={`/api/admin/packing-slips?order=${order.id}`} target="_blank" rel="noopener" className="mt-3 inline-flex items-center gap-1.5 text-sm font-medium underline underline-offset-4"><Printer className="h-4 w-4" /> Warehouse packing slip</a>
+            <a href={`/api/admin/packing-slips?order=${order.id}&format=label`} target="_blank" rel="noopener" className="ml-4 mt-3 inline-flex items-center gap-1.5 text-sm font-medium underline underline-offset-4"><Tag className="h-4 w-4" /> Shipping label (100×150 mm)</a>
           </section>
           <section className={card}>
             <OrderEmails orderId={order.id} rows={(emails ?? []) as OrderEmailRow[]} canResend={can(profile, "orders.update")} />

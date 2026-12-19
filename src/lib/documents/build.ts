@@ -6,6 +6,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { BUSINESS, LEGAL_NAME } from "@/lib/business";
 import { formatDate, formatPrice } from "@/lib/utils";
 import { renderPdf, type PdfDocument } from "@/lib/documents/pdf";
+import { SITE_URL } from "@/lib/env";
+import { orderToken } from "@/lib/order-link";
 
 /** Fixed wording for the PDFs (kept here, like the order emails, rather than in the UI dictionaries). */
 const L = {
@@ -29,6 +31,8 @@ const L = {
       questions: (phone: string, email: string) => `Questions? ${phone} · ${email}`,
     },
     page: (p: number, n: number) => `Page ${p} of ${n}`,
+    scanOrder: "Scan to view this order and its delivery status at herufi.shop",
+    scanQuote: "Scan to see your quotations at herufi.shop",
   },
   sw: {
     invoice: "Ankara", proforma: "Ankara ya awali (proforma)", quotation: "Nukuu ya bei",
@@ -50,6 +54,8 @@ const L = {
       questions: (phone: string, email: string) => `Una swali? ${phone} · ${email}`,
     },
     page: (p: number, n: number) => `Ukurasa ${p} kati ya ${n}`,
+    scanOrder: "Skani kuona oda hii na hali ya usafirishaji wake herufi.shop",
+    scanQuote: "Skani kuona nukuu zako herufi.shop",
   },
 } satisfies Record<Locale, unknown>;
 
@@ -149,6 +155,12 @@ export async function buildInvoice(orderId: string, localeOverride?: Locale): Pr
     ],
     notes: [paid ? t.notes.invoice : t.notes.proforma, ...(deposit && order.balance_status !== "paid" ? [t.depositNote(graceDays)] : []), t.notes.questions(BUSINESS.phone, BUSINESS.email)],
     footer: `${LEGAL_NAME} · herufi.shop`,
+    // The QR opens this order: the account page for signed-in customers, the private status link for guests.
+    codes: {
+      barcode: number,
+      qr: order.user_id ? `${SITE_URL}/account/orders/${encodeURIComponent(order.order_number)}` : `${SITE_URL}/checkout/success?order=${encodeURIComponent(order.order_number)}&t=${orderToken(order.order_number)}`,
+      caption: t.scanOrder,
+    },
     pageLabel: t.page,
   };
 
@@ -211,6 +223,7 @@ export async function buildQuotation(quoteId: string, localeOverride?: Locale): 
     totals: totals(t, q),
     notes: [t.notes.quotation(validUntil), ...(q.is_wholesale ? [t.notes.wholesale] : []), t.notes.howToOrder, t.notes.questions(BUSINESS.phone, BUSINESS.email)],
     footer: `${LEGAL_NAME} · herufi.shop`,
+    codes: { barcode: q.quote_number, qr: `${SITE_URL}/account/quotations`, caption: t.scanQuote },
     pageLabel: t.page,
   };
 
