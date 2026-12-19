@@ -3,6 +3,8 @@ import { createClient } from "@/lib/supabase/server";
 import { buildQuotation } from "@/lib/documents/build";
 import { rateLimit } from "@/lib/rate-limit";
 import { pdfResponse } from "@/lib/documents/response";
+import { validQuoteToken } from "@/lib/order-link";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
 
@@ -11,7 +13,9 @@ export async function GET(request: NextRequest, ctx: RouteContext<"/api/document
   const number = decodeURIComponent((await ctx.params).number).slice(0, 32);
   if (!(await rateLimit("doc-pdf", 60, 600))) return NextResponse.json({ error: "Too many requests" }, { status: 429 });
 
-  const supabase = await createClient();
+  // The quote's owner or staff (row-level security), or anyone holding the private link from the app.
+  const token = request.nextUrl.searchParams.get("t");
+  const supabase = token && validQuoteToken(number, token) ? createAdminClient() : await createClient();
   const { data: quote } = await supabase.from("quotes").select("id").eq("quote_number", number).maybeSingle();
   if (!quote) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
