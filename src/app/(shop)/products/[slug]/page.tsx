@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { SectionHeading } from "@/components/ui/section-heading";
 import { ProductGallery } from "@/components/product/product-gallery";
 import { PurchasePanel } from "@/components/product/purchase-panel";
+import { ConditionReport } from "@/components/product/condition-report";
 import { VariantImageProvider } from "@/components/product/variant-image";
 import { ReviewsSection } from "@/components/product/reviews-section";
 import { QuestionsSection } from "@/components/product/questions-section";
@@ -92,7 +93,7 @@ export default async function ProductPage({ params }: PageProps<"/products/[slug
         ],
       }),
       availability: inStock ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
-      itemCondition: "https://schema.org/NewCondition",
+      itemCondition: product.is_used ? "https://schema.org/UsedCondition" : "https://schema.org/NewCondition",
       priceValidUntil: `${new Date().getFullYear() + 1}-12-31`,
       seller: { "@id": `${SITE_URL}/#organization`, "@type": "Organization", name: SITE.name },
       shippingDetails: available.map((o) => ({
@@ -149,6 +150,7 @@ export default async function ProductPage({ params }: PageProps<"/products/[slug
             <ProductGallery images={product.images} name={product.name} badge={badge} />
             <div className="min-w-0 lg:sticky lg:top-24 lg:self-start">
               <PurchasePanel product={product} freeSeaShipping={seaPromo ? (seaPromo.free_over ?? 0) : null} arrival={available.map((o) => ({ method: o.method, eta_min: o.eta_min, eta_max: o.eta_max }))} />
+              {product.is_used && <ConditionReport grade={product.used_condition} report={product.used_report} className="mt-6" />}
             </div>
           </div>
         </VariantImageProvider>

@@ -2,11 +2,11 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Product, ProductImage, ProductSummary, ProductVariant } from "@/lib/types";
 
 export const SUMMARY_SELECT =
-  "id, slug, name, brand, price, compare_at_price, discount_percent, rating, review_count, stock_quantity, is_featured, created_at, " +
+  "id, slug, name, brand, price, compare_at_price, discount_percent, rating, review_count, stock_quantity, is_featured, created_at, is_used, used_condition, " +
   "category:categories(id, name, slug), images:product_images(id, image_url, alt_text, sort_order), " +
   "variants:product_variants(id, name, value, additional_price, stock_quantity, sort_order)";
 
-export const PRODUCT_SELECT = `${SUMMARY_SELECT}, description, details, specifications, sku, sales_count, is_active, updated_at, weight_kg, length_cm, width_cm, height_cm, volume_cbm, shipping_methods`;
+export const PRODUCT_SELECT = `${SUMMARY_SELECT}, used_report, description, details, specifications, sku, sales_count, is_active, updated_at, weight_kg, length_cm, width_cm, height_cm, volume_cbm, shipping_methods`;
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /** Products added within this many days get a "New" badge. */
@@ -39,7 +39,10 @@ export function toSummary(row: any): ProductSummary {
     stock_quantity: Number(row.stock_quantity ?? 0),
     is_featured: Boolean(row.is_featured),
     created_at: row.created_at,
-    is_new: Date.now() - new Date(row.created_at).getTime() < NEW_DAYS * 86_400_000,
+    // A used item is never "New".
+    is_new: !row.is_used && Date.now() - new Date(row.created_at).getTime() < NEW_DAYS * 86_400_000,
+    is_used: Boolean(row.is_used),
+    used_condition: row.used_condition ?? null,
     category: row.category ?? null,
     images: ((row.images ?? []) as ProductImage[]).slice().sort(bySort),
     variants: ((row.variants ?? []) as any[])
@@ -52,6 +55,7 @@ export function toProduct(row: any): Product {
   return {
     ...toSummary(row),
     description: row.description ?? "",
+    used_report: row.used_report ?? null,
     details: row.details ?? [],
     specifications: row.specifications ?? {},
     sku: row.sku ?? null,

@@ -32,22 +32,25 @@ export default async function AdminProducts({ searchParams }: PageProps<"/admin/
   if (filter === "sale") query = query.gt("discount_percent", 0);
   if (filter === "wholesale") query = query.eq("is_wholesale", true);
   if (filter === "retail") query = query.eq("is_wholesale", false);
+  if (filter === "used") query = query.eq("is_used", true);
   const { data, count } = await query;
   // Wholesale terms (0026), read separately so the list still loads on databases without that migration.
   const ids = (data ?? []).map((p) => p.id);
   const { data: wholesaleRows } = ids.length
     ? await supabase.from("products").select("id, moq").eq("is_wholesale", true).in("id", ids)
     : { data: [] };
+  const { data: usedRows } = ids.length ? await supabase.from("products").select("id, used_condition").eq("is_used", true).in("id", ids) : { data: [] };
+  const usedOf = new Map(((usedRows ?? []) as { id: string; used_condition: string | null }[]).map((r) => [r.id, r.used_condition]));
   const moqOf = new Map(((wholesaleRows ?? []) as { id: string; moq: number }[]).map((r) => [r.id, r.moq]));
   const pages = Math.ceil((count ?? 0) / PER_PAGE);
   const link = (o: Record<string, string | number>) => `/admin/products?${new URLSearchParams({ ...(q && { q }), ...(filter !== "all" && { filter }), ...Object.fromEntries(Object.entries(o).map(([k, v]) => [k, String(v)])) })}`;
 
   return (
     <>
-      <AdminPageHeader title="Products" description={`${count ?? 0} products in your catalog`} actions={can(profile, "products.create") ? <><Link href="/admin/products/import" className={buttonVariants({ variant: "secondary" })}><Sparkles className="h-4 w-4" /> AI import</Link><Link href="/admin/products/new?wholesale=1" className={buttonVariants({ variant: "secondary" })}><Plus className="h-4 w-4" /> Wholesale product</Link><Link href="/admin/products/new" className={buttonVariants()}><Plus className="h-4 w-4" /> Add product</Link></> : undefined} />
+      <AdminPageHeader title="Products" description={`${count ?? 0} products in your catalog`} actions={can(profile, "products.create") ? <><Link href="/admin/products/import" className={buttonVariants({ variant: "secondary" })}><Sparkles className="h-4 w-4" /> AI import</Link><Link href="/admin/products/new?wholesale=1" className={buttonVariants({ variant: "secondary" })}><Plus className="h-4 w-4" /> Wholesale product</Link><Link href="/admin/products/new?used=1" className={buttonVariants({ variant: "secondary" })}><Plus className="h-4 w-4" /> Used item</Link><Link href="/admin/products/new" className={buttonVariants()}><Plus className="h-4 w-4" /> Add product</Link></> : undefined} />
       <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
-          {[["all", "All"], ["active", "Active"], ["draft", "Draft"], ["low", "Low stock"], ["sale", "On sale"], ["retail", "Retail"], ["wholesale", "Wholesale"]].map(([v, l]) => (
+          {[["all", "All"], ["active", "Active"], ["draft", "Draft"], ["low", "Low stock"], ["sale", "On sale"], ["retail", "Retail"], ["wholesale", "Wholesale"], ["used", "Used"]].map(([v, l]) => (
             <Link key={v} href={`/admin/products?${new URLSearchParams({ ...(q && { q }), ...(v !== "all" && { filter: v }) })}`} className={cn("shrink-0 rounded-full border px-3.5 py-1.5 text-sm", filter === v ? "border-foreground bg-foreground text-background" : "border-border hover:border-foreground")}>{l}</Link>
           ))}
         </div>
@@ -78,7 +81,7 @@ export default async function AdminProducts({ searchParams }: PageProps<"/admin/
                       <span className="min-w-0"><span className="block truncate font-medium hover:underline">{p.name}</span><span className="text-xs text-muted">{p.brand}{category ? ` · ${category}` : ""}</span></span>
                     </Link>
                   </td>
-                  <td className="py-3"><span className={cn("rounded-full px-2.5 py-1 text-xs font-semibold", p.is_active ? "bg-accent-soft text-success" : "bg-surface-2 text-muted")}>{p.is_active ? "Active" : "Draft"}</span>{p.is_featured && <span className="ml-1.5 text-xs text-muted">Featured</span>}{moqOf.has(p.id) && <span className="ml-1.5 rounded-full bg-foreground px-2 py-0.5 text-xs font-semibold text-background">Wholesale · MOQ {moqOf.get(p.id)}</span>}</td>
+                  <td className="py-3"><span className={cn("rounded-full px-2.5 py-1 text-xs font-semibold", p.is_active ? "bg-accent-soft text-success" : "bg-surface-2 text-muted")}>{p.is_active ? "Active" : "Draft"}</span>{p.is_featured && <span className="ml-1.5 text-xs text-muted">Featured</span>}{moqOf.has(p.id) && <span className="ml-1.5 rounded-full bg-foreground px-2 py-0.5 text-xs font-semibold text-background">Wholesale · MOQ {moqOf.get(p.id)}</span>}{usedOf.has(p.id) && <span className="ml-1.5 rounded-full border border-border-strong px-2 py-0.5 text-xs font-semibold">Used{usedOf.get(p.id) ? ` · ${usedOf.get(p.id)!.replace("_", " ")}` : ""}</span>}</td>
                   <td className={cn("py-3 tabular-nums", p.stock_quantity === 0 ? "font-medium text-sale" : p.stock_quantity < 10 && "text-warning")}>{p.stock_quantity} in stock{p.variants?.length ? <span className="text-xs text-muted"> · {p.variants.length} variants</span> : null}</td>
                   <td className="py-3 tabular-nums">{formatPrice(p.price)}{p.compare_at_price && <span className="ml-1.5 text-xs text-subtle line-through">{formatPrice(p.compare_at_price)}</span>}</td>
                   <td className="py-3 tabular-nums text-muted">{p.sales_count.toLocaleString()}</td>

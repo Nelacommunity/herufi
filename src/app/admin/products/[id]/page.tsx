@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { AdminPageHeader } from "@/components/admin/page-header";
+import { toReport } from "@/lib/used";
 import { ProductForm } from "@/components/admin/product-form";
 import { QuestionAnswerList } from "@/components/admin/question-answer-list";
 import { createClient } from "@/lib/supabase/server";
@@ -39,7 +40,8 @@ export default async function EditProductPage({ params }: PageProps<"/admin/prod
         wholesale={wholesale.error ? undefined : {
           enabled: Boolean(wholesale.data?.is_wholesale), moq: Number(wholesale.data?.moq ?? 1),
           multiple: Number(wholesale.data?.order_multiple ?? 1), tiers: normalizeTiers(wholesale.data?.price_tiers),
-        }} canEdit={can(profile, "products.edit")} canDelete={can(profile, "products.delete")} />
+        }} used={{ enabled: Boolean(product.is_used), grade: product.used_condition ?? "", report: toReport(product.used_report) }}
+        canEdit={can(profile, "products.edit")} canDelete={can(profile, "products.delete")} />
       {questions && questions.length > 0 && can(profile, "questions.answer") && <QuestionAnswerList questions={questions} />}
     </>
   );

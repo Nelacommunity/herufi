@@ -34,7 +34,7 @@ export function Label({ htmlFor, children, className, optional }: { htmlFor?: st
 }
 
 export function Field({ label, htmlFor, error, hint, optional, children, className }: {
-  label: string; htmlFor: string; error?: string; hint?: string; optional?: boolean; children: ReactNode; className?: string;
+  label: string; htmlFor: string; error?: string; hint?: ReactNode; optional?: boolean; children: ReactNode; className?: string;
 }) {
   return (
     <div className={className}>

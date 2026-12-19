@@ -23,6 +23,7 @@ export function MobileMenu({ categories }: { categories: Category[] }) {
         <div className="grid grid-cols-2 gap-2">
           <Link href="/products?sort=newest" onClick={closeMenu} className="rounded-2xl bg-surface-2 p-4 text-sm font-medium">{t.nav.newIn}</Link>
           <Link href="/products?deals=1" onClick={closeMenu} className="rounded-2xl bg-sale-soft p-4 text-sm font-medium text-sale">{t.nav.deals}</Link>
+          <Link href="/used" onClick={closeMenu} className="col-span-2 rounded-2xl bg-surface-2 p-4 text-sm font-medium">{t.used.title}</Link>
         </div>
         <section>
           <h3 className="mb-2 text-xs font-semibold uppercase tracking-[0.14em] text-muted">{t.nav.categories}</h3>

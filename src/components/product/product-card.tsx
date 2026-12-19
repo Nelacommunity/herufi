@@ -53,6 +53,7 @@ export function ProductCard({ product, priority, sizes = "(min-width: 1280px) 22
             />
           )}
           <div className="absolute left-3 top-3 flex flex-col items-start gap-1.5">
+            {product.is_used && <Badge tone="glass">{t.used.badge}{product.used_condition ? ` · ${t.used.grades[product.used_condition]}` : ""}</Badge>}
             {!inStock ? (
               <Badge tone="glass">{t.product.soldOut}</Badge>
             ) : product.discount_percent > 0 ? (

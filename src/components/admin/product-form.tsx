@@ -16,6 +16,15 @@ import { cn, slugify } from "@/lib/utils";
 import { fitsMatrix, fromVariants, matrixError, toVariants, type Matrix } from "@/lib/variant-matrix";
 import { VariantMatrixEditor } from "@/components/admin/variant-matrix-editor";
 import type { PriceTier } from "@/lib/wholesale";
+import { EMPTY_REPORT, usedProblems, type UsedGrade, type UsedReport } from "@/lib/used";
+import { UsedReportEditor } from "@/components/admin/used-report-editor";
+
+/** The database stamps inspected_at itself; never send it back. */
+function withoutStamp(r: UsedReport) {
+  const { inspected_at: _stamp, ...rest } = r;
+  void _stamp;
+  return rest;
+}
 
 type Img = { id?: string; image_url: string; alt_text: string };
 type Variant = { id?: string; name: string; value: string; additional_price: string; stock_quantity: string; image_url: string | null };
@@ -26,13 +35,15 @@ const card = "rounded-2xl border border-border bg-surface p-5 sm:p-6";
  * `groupDeal` is undefined when the database has no group buying yet (0013_engagement.sql), and `wholesale`
  * when it has no wholesale yet (0026_wholesale.sql); those sections are then hidden.
  */
-export function ProductForm({ product, categories, canEdit = true, canDelete = false, groupDeal, wholesale, sourceUrl = "", unitCost = null }: {
+export function ProductForm({ product, categories, canEdit = true, canDelete = false, groupDeal, wholesale, sourceUrl = "", unitCost = null, used }: {
   product: Product | null; categories: Category[]; canEdit?: boolean; canDelete?: boolean; groupDeal?: { price: number | null; size: number };
   wholesale?: { enabled: boolean; moq: number; multiple: number; tiers: PriceTier[] };
   /** Supplier link (staff only, from product_sources). */
   sourceUrl?: string;
   /** Staff-only cost per unit for the profit report (product_sources.unit_cost, 0029). */
   unitCost?: number | null;
+  /** Used goods (0030): undefined when the database doesn't have them yet. */
+  used?: { enabled: boolean; grade: UsedGrade | ""; report: UsedReport };
 }) {
   const router = useRouter();
   const [saving, startSave] = useTransition();
@@ -56,9 +67,13 @@ export function ProductForm({ product, categories, canEdit = true, canDelete = f
   const [sku, setSku] = useState(product?.sku ?? "");
   const [source, setSource] = useState(sourceUrl);
   const [cost, setCost] = useState(unitCost == null ? "" : String(unitCost));
-  const [stock, setStock] = useState(product?.stock_quantity.toString() ?? "0");
+  const [isUsed, setIsUsed] = useState(used?.enabled ?? false);
+  const [usedGrade, setUsedGrade] = useState<UsedGrade | "">(used?.grade ?? "");
+  const [usedReport, setUsedReport] = useState<UsedReport>(used?.report ?? EMPTY_REPORT);
+  const [stock, setStock] = useState(product?.stock_quantity.toString() ?? (used?.enabled ? "1" : "0"));
   const [featured, setFeatured] = useState(product?.is_featured ?? false);
-  const [active, setActive] = useState(product?.is_active ?? true);
+  // A new used item starts as a draft: it can only go live once the condition checklist is complete.
+  const [active, setActive] = useState(product?.is_active ?? !used?.enabled);
   const [weight, setWeight] = useState(product?.weight_kg.toString() ?? "0.5");
   const [dims, setDims] = useState({ l: product?.length_cm.toString() ?? "20", w: product?.width_cm.toString() ?? "15", h: product?.height_cm.toString() ?? "10" });
   const [methods, setMethods] = useState<DeliveryMethod[]>(product?.shipping_methods ?? ["standard", "express", "sea"]);
@@ -68,7 +83,10 @@ export function ProductForm({ product, categories, canEdit = true, canDelete = f
   // Colours × sizes editor. Products set up with more than two options keep the plain variant list.
   const [matrixMode] = useState(() => fitsMatrix(product?.variants ?? []));
   const [matrix, setMatrix] = useState<Matrix>(() => fromVariants(product?.variants ?? []));
-  const activeVariants: Variant[] = matrixMode ? toVariants(matrix) : variants;
+  const allVariants: Variant[] = matrixMode ? toVariants(matrix) : variants;
+  // A used item is one specific item: no colours/sizes, wholesale or group deal.
+  const activeVariants: Variant[] = isUsed ? [] : allVariants;
+  const usedIssues = isUsed ? usedProblems(usedGrade, usedReport, { description, photos: images.length, variants: 0, wholesale: false, groupDeal: false }) : [];
   const [uploading, setUploading] = useState(false);
   const [urlInput, setUrlInput] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
@@ -113,7 +131,10 @@ export function ProductForm({ product, categories, canEdit = true, canDelete = f
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
-    const matrixProblem = matrixMode ? matrixError(matrix) : null;
+    if (isUsed && active && usedIssues.length) {
+      return void toast.error("This used item isn't ready to publish", { description: `${usedIssues.length} point${usedIssues.length === 1 ? "" : "s"} on the condition checklist still need doing. Untick Active to save it as a draft.` });
+    }
+    const matrixProblem = !isUsed && matrixMode ? matrixError(matrix) : null;
     if (matrixProblem) return void toast.error(matrixProblem);
     const specifications = Object.fromEntries(
       specs.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => {
@@ -131,9 +152,10 @@ export function ProductForm({ product, categories, canEdit = true, canDelete = f
       unit_cost: cost.trim() ? Number(cost.replace(/[,\s]/g, "")) : null,
       sku: sku || null, stock_quantity: Number(stock) || 0, is_featured: featured, is_active: active,
       weight_kg: Number(weight), length_cm: Number(dims.l), width_cm: Number(dims.w), height_cm: Number(dims.h), shipping_methods: methods,
-      ...(groupDeal ? { group_price: groupPrice.trim() ? Number(groupPrice) : null, group_size: Number(groupSize) } : {}),
+      ...(groupDeal ? { group_price: !isUsed && groupPrice.trim() ? Number(groupPrice) : null, group_size: Number(groupSize) } : {}),
+      ...(used ? { is_used: isUsed, used_condition: isUsed && usedGrade ? usedGrade : null, used_report: isUsed ? withoutStamp(usedReport) : null } : {}),
       ...(wholesale ? {
-        is_wholesale: isWholesale, moq: Number(moq) || 1, order_multiple: Number(multiple) || 1,
+        is_wholesale: isWholesale && !isUsed, moq: Number(moq) || 1, order_multiple: Number(multiple) || 1,
         price_tiers: tiers.filter((x) => x.min_qty.trim() && x.price.trim()).map((x) => ({ min_qty: Number(x.min_qty), price: Number(x.price) })),
       } : {}),
       images,
@@ -201,7 +223,14 @@ export function ProductForm({ product, categories, canEdit = true, canDelete = f
           </div>
         </section>
 
-        {matrixMode ? (
+        {isUsed && (
+          <section className={card}>
+            <h2 className="mb-1 font-semibold">Condition report</h2>
+            <UsedReportEditor grade={usedGrade} report={usedReport} onGrade={setUsedGrade} onChange={setUsedReport} problems={usedIssues} />
+          </section>
+        )}
+
+        {isUsed ? null : matrixMode ? (
         <section className={card}>
           <h2 className="mb-1 font-semibold">Colours &amp; sizes</h2>
           <p className="mb-5 text-sm text-muted">Give each colour its photo and each size its price, then enter stock for the combinations you sell. The first product image stays the cover.</p>
@@ -258,6 +287,8 @@ export function ProductForm({ product, categories, canEdit = true, canDelete = f
           <h2 className="mb-5 font-semibold">Status</h2>
           <div className="space-y-3">
             <Checkbox checked={active} onChange={(e) => setActive(e.target.checked)} label="Active (visible in store)" />
+            {used && <Checkbox checked={isUsed} onChange={(e) => setIsUsed(e.target.checked)} label="Used item (second-hand)" />}
+            {isUsed && active && usedIssues.length > 0 && <p className="rounded-xl bg-sale-soft px-3 py-2 text-sm text-sale">{usedIssues.length} checklist point{usedIssues.length === 1 ? "" : "s"} left before it can go live. Untick Active to save a draft.</p>}
             <Checkbox checked={featured} onChange={(e) => setFeatured(e.target.checked)} label="Featured in Trending" />
           </div>
           <Field className="mt-5" label="Category" htmlFor="category">
@@ -278,7 +309,7 @@ export function ProductForm({ product, categories, canEdit = true, canDelete = f
           <p className="mt-3 text-sm text-muted">{discount > 0 ? <span className="font-medium text-sale">Shows as {discount}% off</span> : "Set a higher compare-at price to show a discount."}</p>
         </section>
 
-        {wholesale && (
+        {wholesale && !isUsed && (
           <section className={card}>
             <h2 className="mb-1 font-semibold">Wholesale</h2>
             <p className="mb-4 text-sm text-muted">Wholesale products are shown only to approved wholesale accounts, and retail products only to everyone else. The price above is the price per piece at the MOQ.</p>
@@ -318,7 +349,7 @@ export function ProductForm({ product, categories, canEdit = true, canDelete = f
           </section>
         )}
 
-        {groupDeal && !isWholesale && (
+        {groupDeal && !isWholesale && !isUsed && (
           <section className={card}>
             <h2 className="mb-1 font-semibold">Group deal</h2>
             <p className="mb-5 text-sm text-muted">Shoppers start a group in the app and share the link. When enough people join in time, each of them can buy this at the group price.</p>

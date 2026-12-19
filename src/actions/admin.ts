@@ -17,6 +17,7 @@ import { simpleEmail } from "@/lib/simple-email";
 import { SITE_URL } from "@/lib/env";
 import { sendPendingPushes } from "@/lib/push";
 import { consistentOptions } from "@/lib/variant-options";
+import { toReport, USED_GRADES, usedProblems } from "@/lib/used";
 import { notifyOrder } from "@/lib/notifications";
 import { releaseUnpaidOrder } from "@/lib/payments";
 import { ORDER_EVENTS, type OrderEvent } from "@/lib/order-emails";
@@ -104,13 +105,38 @@ const productSchema = z.object({
   source_url: z.string().trim().max(2000).refine((v) => v === "" || /^https?:\/\/\S+$/i.test(v), "Enter a full supplier link starting with http:// or https://").optional(),
   // Staff-only landed cost per unit, for the profit report (0029). Null = not set.
   unit_cost: z.number().min(0, "Cost can't be negative").max(MAX_PRICE, tooHigh).nullable().optional(),
+  // Used goods (0030): the condition grade and report. Undefined = the form didn't send it.
+  is_used: z.boolean().optional(),
+  used_condition: z.enum(USED_GRADES).nullable().optional(),
+  used_report: z.object({
+    age_months: z.number().int().min(0).max(600).nullable(),
+    usage: z.string().trim().max(2000),
+    has_defects: z.boolean().nullable(),
+    defects: z.string().trim().max(3000),
+    tested: z.boolean(),
+    test_notes: z.string().trim().max(2000),
+    all_functions_work: z.boolean().nullable(),
+    included: z.string().trim().max(500),
+    original_box: z.boolean(),
+    has_battery: z.boolean().nullable(),
+    battery_health: z.number().int().min(1).max(100).nullable(),
+    warranty_days: z.number().int().min(0).max(365).nullable(),
+    inspected: z.boolean(),
+  }).nullable().optional(),
 });
 export type ProductPayload = z.input<typeof productSchema>;
 
 export async function saveProduct(payload: ProductPayload): Promise<ActionResult<{ id: string }>> {
   const parsed = productSchema.safeParse(payload);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Please check the form." };
-  const { id, images, variants, group_price, group_size, source_url, unit_cost, is_wholesale, moq, order_multiple, price_tiers, ...p } = parsed.data;
+  const { id, images, variants, group_price, group_size, source_url, unit_cost, is_wholesale, moq, order_multiple, price_tiers, is_used, used_condition, used_report, ...p } = parsed.data;
+  // Used goods: never publish with an incomplete condition report (the database checks again).
+  if (is_used && p.is_active) {
+    const problems = usedProblems(used_condition ?? null, toReport(used_report), { description: p.description, photos: images.length, variants: variants.length, wholesale: Boolean(is_wholesale), groupDeal: group_price != null });
+    if (problems.length) return { ok: false, error: `Can't publish this used item yet: ${problems.map((x) => x.message.toLowerCase()).join("; ")}. Untick Active to save it as a draft.` };
+  }
+  // A used item is saved unpublished first and published last, once its photos and report are in place.
+  const publishUsed = Boolean(is_used && p.is_active);
   const tiers = [...(price_tiers ?? [])].sort((a, b) => a.min_qty - b.min_qty);
   if (is_wholesale) {
     const m = moq ?? 1;
@@ -129,6 +155,7 @@ export async function saveProduct(payload: ProductPayload): Promise<ActionResult
 
   const row = {
     ...p,
+    ...(publishUsed ? { is_active: false } : {}),
     slug: slugify(p.slug || p.name),
     sku: p.sku || null,
     // With variants, product stock is the sum of variant stock.
@@ -207,6 +234,24 @@ export async function saveProduct(payload: ProductPayload): Promise<ActionResult
       } else if (error) throw error;
     }
 
+    // Used goods (0030): the report, then publishing (the database refuses an incomplete report).
+    if (is_used !== undefined) {
+      const { error } = await supabase.from("products").update({
+        is_used, used_condition: is_used ? used_condition ?? null : null, used_report: is_used ? used_report ?? null : null,
+      }).eq("id", productId!);
+      if (error?.code === "42703" || error?.code === "PGRST204") {
+        if (is_used) throw new Error("Used goods need the 0030_used_goods.sql migration. Run pnpm db:migrate first.");
+      } else if (error) throw error;
+      if (publishUsed) {
+        const { error: pubError } = await supabase.from("products").update({ is_active: true }).eq("id", productId!);
+        if (pubError?.message?.includes("USED_REPORT_INCOMPLETE")) {
+          refreshCatalog();
+          return { ok: false, error: `Saved as a draft, but it can't be published yet: the condition report is missing ${pubError.message.split(":")[1]?.replaceAll(",", ", ")}.` };
+        }
+        if (pubError) throw pubError;
+      }
+    }
+
     // Price drops and restocks queue alerts for shoppers who saved this product; send them now.
     after(() => sendPendingPushes().catch((e) => console.error("[push]", e)));
 
@@ -231,6 +276,7 @@ export async function setProductActive(id: string, active: boolean): Promise<Act
   return guarded(async () => {
     const supabase = await admin("products.edit");
     const { error } = await supabase.from("products").update({ is_active: active }).eq("id", id);
+    if (error?.message?.includes("USED_REPORT_INCOMPLETE")) return { ok: false, error: "This used item's condition report isn't complete. Open it and fill in everything on the checklist first." };
     if (error) return fail(error, "We couldn't update this product.");
     refreshCatalog();
     return { ok: true };

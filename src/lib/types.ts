@@ -44,6 +44,9 @@ export interface ProductSummary {
   stock_quantity: number;
   is_featured: boolean;
   is_new: boolean;
+  /** Used goods (0030). */
+  is_used?: boolean;
+  used_condition?: "like_new" | "very_good" | "good" | "fair" | null;
   created_at: string;
   category: Pick<Category, "id" | "name" | "slug"> | null;
   images: ProductImage[];
@@ -52,6 +55,8 @@ export interface ProductSummary {
 
 export interface Product extends ProductSummary {
   description: string;
+  /** Condition report of a used item (see src/lib/used.ts). */
+  used_report?: Record<string, unknown> | null;
   details: string[];
   specifications: Record<string, string>;
   sku: string | null;

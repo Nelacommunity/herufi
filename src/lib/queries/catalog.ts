@@ -35,6 +35,9 @@ export type ProductFilters = {
   deals?: boolean;
   sort?: SortValue;
   page?: number;
+  /** Used goods only (0030), optionally one condition grade. */
+  used?: boolean;
+  condition?: string;
 };
 
 export async function listProducts(filters: ProductFilters): Promise<{ items: ProductSummary[]; total: number; page: number; pageCount: number }> {
@@ -57,6 +60,8 @@ export async function listProducts(filters: ProductFilters): Promise<{ items: Pr
   if (filters.rating) query = query.gte("rating", filters.rating);
   if (filters.inStock) query = query.gt("stock_quantity", 0);
   if (filters.deals) query = query.gt("discount_percent", 0);
+  if (filters.used) query = query.eq("is_used", true);
+  if (filters.used && filters.condition) query = query.eq("used_condition", filters.condition);
 
   switch (filters.sort) {
     case "newest": query = query.order("created_at", { ascending: false }); break;

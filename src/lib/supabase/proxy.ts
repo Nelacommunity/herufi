@@ -12,7 +12,7 @@ const PROTECTED = ["/account", "/admin", "/welcome"];
  */
 const ONBOARDING_EXEMPT = ["/welcome", "/auth", "/api", "/admin", "/login", "/signup", "/forgot-password", "/reset-password", "/help"];
 /** Retail catalogue pages. Approved wholesalers are sent to /wholesale instead. */
-const RETAIL_ONLY = ["/products", "/categories", "/group", "/wishlist", "/account/recently-viewed"];
+const RETAIL_ONLY = ["/products", "/categories", "/group", "/wishlist", "/account/recently-viewed", "/used"];
 const under = (pathname: string, list: string[]) => list.some((p) => pathname === p || pathname.startsWith(`${p}/`));
 
 /** Refreshes the auth session cookie and guards signed-in areas. */

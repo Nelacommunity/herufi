@@ -23,6 +23,7 @@ export function Navbar() {
   const links: { href: string; label: string; sale?: boolean }[] = isWholesaler ? [{ href: "/wholesale", label: t.wholesale.catalogTitle }] : [
     { href: "/products?sort=newest", label: t.nav.newIn },
     ...NAV_CATEGORIES.map((slug) => ({ href: `/categories/${slug}`, label: t.nav.categoryShort[slug] ?? t.categories[slug] })),
+    { href: "/used", label: t.used.navLabel },
     { href: "/products?deals=1", label: t.nav.deals, sale: true },
   ];
   const [scrolled, setScrolled] = useState(false);
