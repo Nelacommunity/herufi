@@ -5,7 +5,7 @@ import { createPublicClient } from "@/lib/supabase/public";
 import { PAGE_SIZE, type SortValue } from "@/lib/constants";
 import type { Category, Product, ProductQuestion, ProductSummary, Review, ShippingOption, ShippingRate } from "@/lib/types";
 import { normalizeOptions } from "@/lib/shipping";
-import { PRODUCT_SELECT, SUMMARY_SELECT, toProduct, toSummary, withVariantImages } from "@/lib/queries/shared";
+import { PRODUCT_SELECT, SUMMARY_SELECT, toProduct, toSummary, withUsed, withVariantImages } from "@/lib/queries/shared";
 
 export const getCategories = cache(async (): Promise<Category[]> => {
   const db = createPublicClient(3600);
@@ -80,10 +80,12 @@ export async function listProducts(filters: ProductFilters): Promise<{ items: Pr
   if (error) {
     // Out-of-range pages return 416 from PostgREST.
     if (error.code === "PGRST103") return { items: [], total: count ?? 0, page, pageCount: Math.ceil((count ?? 0) / PAGE_SIZE) };
+    // The used-goods columns arrive with 0030_used_goods.sql: before it, there are simply no used items.
+    if (filters.used && error.code === "42703") return { items: [], total: 0, page, pageCount: 0 };
     throw error;
   }
   const total = count ?? 0;
-  return { items: ((data ?? []) as unknown[]).map(toSummary), total, page, pageCount: Math.ceil(total / PAGE_SIZE) };
+  return { items: await withUsed(db, ((data ?? []) as unknown[]).map(toSummary)), total, page, pageCount: Math.ceil(total / PAGE_SIZE) };
 }
 
 export async function getBrandFacets(categorySlug?: string) {
@@ -118,7 +120,7 @@ export async function getSection(section: Section, limit = 8): Promise<ProductSu
   }
   const { data, error } = await query.limit(limit);
   if (error) throw error;
-  return (data ?? []).map(toSummary);
+  return withUsed(db, (data ?? []).map(toSummary));
 }
 
 export const getProductBySlug = cache(async (slug: string): Promise<Product | null> => {
@@ -129,7 +131,9 @@ export const getProductBySlug = cache(async (slug: string): Promise<Product | nu
     ({ data, error } = await db.from("products").select(PRODUCT_SELECT.replace(/, weight_kg.*$/, "")).eq("slug", slug).eq("is_active", true).maybeSingle());
   }
   if (error) throw error;
-  return data ? withVariantImages(db, toProduct(data)) : null;
+  if (!data) return null;
+  const [withUsedInfo] = await withUsed(db, [toProduct(data)], { report: true });
+  return withVariantImages(db, withUsedInfo);
 });
 
 export async function getAllProductSlugs() {
@@ -150,7 +154,7 @@ export async function getRelatedProducts(product: Pick<Product, "id" | "category
     .order("sales_count", { ascending: false })
     .limit(limit);
   if (error) throw error;
-  const items = (data ?? []).map(toSummary);
+  const items = await withUsed(db, (data ?? []).map(toSummary));
   if (items.length >= 4) return items;
   // Top up thin categories with best sellers.
   const extra = await getSection("bestsellers", limit + 1);

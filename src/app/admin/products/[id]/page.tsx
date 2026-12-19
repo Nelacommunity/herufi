@@ -8,7 +8,7 @@ import { QuestionAnswerList } from "@/components/admin/question-answer-list";
 import { createClient } from "@/lib/supabase/server";
 import { requirePermission } from "@/lib/auth";
 import { can } from "@/lib/permissions";
-import { PRODUCT_SELECT, toProduct, withVariantImages } from "@/lib/queries/shared";
+import { PRODUCT_SELECT, toProduct, withUsed, withVariantImages } from "@/lib/queries/shared";
 import { WHOLESALE_COLUMNS, normalizeTiers } from "@/lib/wholesale";
 
 export const metadata = { title: "Edit product" };
@@ -30,7 +30,8 @@ export default async function EditProductPage({ params }: PageProps<"/admin/prod
     supabase.from("products").select(WHOLESALE_COLUMNS).eq("id", id).maybeSingle(),
   ]);
   if (!data) notFound();
-  const product = await withVariantImages(supabase, toProduct(data));
+  const [withUsedInfo] = await withUsed(supabase, [toProduct(data)], { report: true });
+  const product = await withVariantImages(supabase, withUsedInfo);
   return (
     <>
       <Link href="/admin/products" className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-foreground"><ArrowLeft className="h-4 w-4" /> Products</Link>

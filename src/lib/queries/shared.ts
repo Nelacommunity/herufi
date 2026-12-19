@@ -2,11 +2,11 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Product, ProductImage, ProductSummary, ProductVariant } from "@/lib/types";
 
 export const SUMMARY_SELECT =
-  "id, slug, name, brand, price, compare_at_price, discount_percent, rating, review_count, stock_quantity, is_featured, created_at, is_used, used_condition, " +
+  "id, slug, name, brand, price, compare_at_price, discount_percent, rating, review_count, stock_quantity, is_featured, created_at, " +
   "category:categories(id, name, slug), images:product_images(id, image_url, alt_text, sort_order), " +
   "variants:product_variants(id, name, value, additional_price, stock_quantity, sort_order)";
 
-export const PRODUCT_SELECT = `${SUMMARY_SELECT}, used_report, description, details, specifications, sku, sales_count, is_active, updated_at, weight_kg, length_cm, width_cm, height_cm, volume_cbm, shipping_methods`;
+export const PRODUCT_SELECT = `${SUMMARY_SELECT}, description, details, specifications, sku, sales_count, is_active, updated_at, weight_kg, length_cm, width_cm, height_cm, volume_cbm, shipping_methods`;
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /** Products added within this many days get a "New" badge. */
@@ -72,12 +72,30 @@ export function toProduct(row: any): Product {
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
+/**
+ * Adds used-goods details (0030_used_goods.sql) to products. Read separately so the shop keeps working on a
+ * database without that migration: then nothing is added. Only used items come back, so it's a small read.
+ */
+export async function withUsed<T extends ProductSummary>(db: SupabaseClient, items: T[], opts: { report?: boolean } = {}): Promise<T[]> {
+  if (!items.length) return items;
+  const { data, error } = await db.from("products")
+    .select(opts.report ? "id, used_condition, used_report" : "id, used_condition")
+    .eq("is_used", true).in("id", items.map((i) => i.id));
+  if (error || !data?.length) return items;
+  const map = new Map((data as unknown as { id: string; used_condition: ProductSummary["used_condition"]; used_report?: Record<string, unknown> | null }[]).map((r) => [r.id, r]));
+  return items.map((item) => {
+    const u = map.get(item.id);
+    return u ? { ...item, is_used: true, is_new: false, used_condition: u.used_condition, ...(opts.report ? { used_report: u.used_report ?? null } : {}) } : item;
+  });
+}
+
 /** Fetch products by id, preserving the order of `ids`. Works with any Supabase client. */
 export async function fetchProductsByIds(client: SupabaseClient, ids: string[]): Promise<ProductSummary[]> {
   if (!ids.length) return [];
   const { data, error } = await client.from("products").select(SUMMARY_SELECT).in("id", ids).eq("is_active", true);
   if (error) throw error;
-  const map = new Map((data ?? []).map((r) => [(r as unknown as { id: string }).id, toSummary(r)]));
+  const found = await withUsed(client, (data ?? []).map(toSummary));
+  const map = new Map(found.map((p) => [p.id, p]));
   return ids.map((id) => map.get(id)).filter((p): p is ProductSummary => Boolean(p));
 }
 
