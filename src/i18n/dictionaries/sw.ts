@@ -810,6 +810,17 @@ const sw: Dictionary = {
     related: "Sera zinazohusiana",
     company: "Taarifa za kampuni",
   },
+  tracking: {
+    title: "Ufuatiliaji",
+    events: {
+      packed: "Imefungwa kwenye ghala letu la China",
+      loaded: "Imeondoka China kuja Tanzania",
+      arrived: "Imefika kwenye ghala letu la Tanzania",
+      out_for_delivery: "Iko njiani kukufikia",
+      delivered: "Imefikishwa",
+      collected: "Imechukuliwa",
+    } as Record<string, string>,
+  },
   used: {
     title: "Bidhaa zilizotumika",
     navLabel: "Zilizotumika",

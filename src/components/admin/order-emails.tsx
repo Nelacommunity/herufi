@@ -10,6 +10,7 @@ const LABEL: Record<string, string> = {
   confirmed: "Payment confirmed",
   processing: "Packed in China",
   shipped: "Shipped to Tanzania",
+  out_for_delivery: "Out for delivery",
   delivered: "Delivered",
   cancelled: "Cancelled",
   balance_due: "Balance requested",

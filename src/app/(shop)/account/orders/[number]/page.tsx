@@ -33,6 +33,9 @@ export default async function OrderDetailPage({ params }: PageProps<"/account/or
   const addr = order.shipping_address;
   const arrival = orderArrival(order, rates, INTL_LOCALE[locale]);
   const paid = order.payment_status === "paid" || order.payment_status === "refunded";
+  // Scan history (0031); empty before that migration.
+  const { data: trackingRows } = await supabase.from("order_tracking").select("event, created_at").eq("order_id", order.id).order("created_at", { ascending: false });
+  const tracking = (trackingRows ?? []) as { event: string; created_at: string }[];
 
   return (
     <div className="space-y-8">
@@ -47,7 +50,22 @@ export default async function OrderDetailPage({ params }: PageProps<"/account/or
           <OrderStatusBadge status={order.status} className="text-sm" />
         </div>
       </div>
-      <div className="rounded-2xl border border-border p-5 sm:p-6"><OrderTimeline status={order.status} shipDate={order.ship_date} /></div>
+      <div className="rounded-2xl border border-border p-5 sm:p-6">
+        <OrderTimeline status={order.status} shipDate={order.ship_date} />
+        {tracking.length > 0 && (
+          <div className="mt-6 border-t border-border pt-5">
+            <p className="text-sm font-semibold">{t.tracking.title}</p>
+            <ol className="mt-3 space-y-3">
+              {tracking.map((e, i) => (
+                <li key={i} className="flex gap-3 text-sm">
+                  <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${i === 0 ? "bg-foreground" : "bg-border-strong"}`} />
+                  <span className="flex-1"><span className={i === 0 ? "font-medium" : "text-muted"}>{t.tracking.events[e.event] ?? e.event}</span><span className="block text-xs text-muted">{new Intl.DateTimeFormat(INTL_LOCALE[locale], { timeZone: "Africa/Dar_es_Salaam", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(e.created_at))}</span></span>
+                </li>
+              ))}
+            </ol>
+          </div>
+        )}
+      </div>
 
       <div className="grid gap-4 sm:grid-cols-3">
         <div className="rounded-2xl bg-surface-2 p-5 text-sm"><MapPin className="h-5 w-5" /><p className="mt-3 font-medium">{a.shippingAddress}</p><p className="mt-1 text-muted">{addr.full_name}<br />{addr.line1}{addr.line2 ? `, ${addr.line2}` : ""}<br />{addr.city}{addr.region ? `, ${addr.region}` : ""} {addr.postal_code}{addr.phone && <><br />{addr.phone}</>}</p></div>

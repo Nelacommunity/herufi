@@ -4,9 +4,9 @@ import { dictionaries } from "@/i18n/dictionaries";
 import { formatPrice } from "@/lib/utils";
 import { BUSINESS } from "@/lib/business";
 
-export type OrderEvent = "confirmed" | "processing" | "shipped" | "delivered" | "cancelled"
+export type OrderEvent = "confirmed" | "processing" | "shipped" | "out_for_delivery" | "delivered" | "cancelled"
   | "balance_due" | "balance_reminder" | "balance_paid" | "balance_forfeited";
-export const ORDER_EVENTS: OrderEvent[] = ["confirmed", "processing", "shipped", "delivered", "cancelled", "balance_due", "balance_reminder", "balance_paid", "balance_forfeited"];
+export const ORDER_EVENTS: OrderEvent[] = ["confirmed", "processing", "shipped", "out_for_delivery", "delivered", "cancelled", "balance_due", "balance_reminder", "balance_paid", "balance_forfeited"];
 
 export type EmailOrder = {
   order_number: string;
@@ -55,6 +55,11 @@ const COPY: Record<Locale, Record<OrderEvent, (c: Ctx) => { subject: string; tit
         ...(c.arrival ? [`Estimated arrival: ${c.arrival}.`] : []),
         "The courier will call you before delivery.",
       ],
+    }),
+    out_for_delivery: (c) => ({
+      subject: `Order ${c.number} is out for delivery today`,
+      title: "Your order is on its way to you",
+      body: [`Order ${c.number} has left our Tanzania warehouse with the courier and will reach you soon.`, "Please keep your phone on: the courier will call you before arriving."],
     }),
     delivered: (c) => ({
       subject: `Order ${c.number} has been delivered`,
@@ -128,6 +133,11 @@ const COPY: Record<Locale, Record<OrderEvent, (c: Ctx) => { subject: string; tit
         ...(c.arrival ? [`Makadirio ya kufika: ${c.arrival}.`] : []),
         "Msafirishaji atakupigia kabla ya kukuletea.",
       ],
+    }),
+    out_for_delivery: (c) => ({
+      subject: `Oda ${c.number} iko njiani kukufikia leo`,
+      title: "Oda yako iko njiani kukufikia",
+      body: [`Oda ${c.number} imeondoka kwenye ghala letu la Tanzania na msafirishaji na itakufikia hivi karibuni.`, "Tafadhali washa simu yako: msafirishaji atakupigia kabla ya kufika."],
     }),
     delivered: (c) => ({
       subject: `Oda ${c.number} imefikishwa`,

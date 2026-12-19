@@ -811,6 +811,17 @@ const en = {
     related: "Related policies",
     company: "Company details",
   },
+  tracking: {
+    title: "Tracking",
+    events: {
+      packed: "Packed at our China warehouse",
+      loaded: "Left China on its way to Tanzania",
+      arrived: "Arrived at our Tanzania warehouse",
+      out_for_delivery: "Out for delivery",
+      delivered: "Delivered",
+      collected: "Collected",
+    } as Record<string, string>,
+  },
   used: {
     title: "Used goods",
     navLabel: "Used",
