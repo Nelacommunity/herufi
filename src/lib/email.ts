@@ -48,3 +48,27 @@ export async function sendEmail(msg: { to: string; subject: string; html: string
     return { ok: false, error: `Resend unreachable: ${err instanceof Error ? err.message : String(err)}`, retryable: true };
   }
 }
+
+/**
+ * Up to 100 separate emails in one call (Resend batch: https://resend.com/docs/api-reference/emails/send-batch-emails).
+ * Each message goes to one recipient, so addresses are never shared. Attachments aren't supported in batches.
+ */
+export async function sendEmailBatch(messages: { to: string; subject: string; html: string; text: string; headers?: Record<string, string> }[]): Promise<{ ok: true; sent: number } | { ok: false; error: string }> {
+  const apiKey = process.env.RESEND_API_KEY;
+  const from = process.env.EMAIL_FROM;
+  if (!apiKey || !from) return { ok: false, error: "RESEND_API_KEY or EMAIL_FROM is not set" };
+  try {
+    const res = await fetch("https://api.resend.com/emails/batch", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify(messages.slice(0, 100).map((m) => ({ from, to: [m.to], subject: m.subject, html: m.html, text: m.text, ...(m.headers && { headers: m.headers }), ...(process.env.EMAIL_REPLY_TO && { reply_to: process.env.EMAIL_REPLY_TO }) }))),
+      cache: "no-store",
+      signal: AbortSignal.timeout(30000),
+    });
+    const json = (await res.json().catch(() => null)) as { data?: unknown[]; message?: string } | null;
+    if (res.ok) return { ok: true, sent: Array.isArray(json?.data) ? json!.data!.length : messages.length };
+    return { ok: false, error: `Resend ${res.status}: ${json?.message ?? "unknown error"}` };
+  } catch (err) {
+    return { ok: false, error: `Resend unreachable: ${err instanceof Error ? err.message : String(err)}` };
+  }
+}

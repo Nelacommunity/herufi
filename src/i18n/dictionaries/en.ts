@@ -476,6 +476,7 @@ const en = {
     },
   },
   onboarding: {
+    marketing: "Send me offers and new arrivals by SMS and email (you can stop any time).",
     title: "Complete your profile",
     desc: "Add your phone number and where you live so we can deliver your orders and call you when they arrive.",
     phoneHint: "We'll call or text this number about deliveries.",

@@ -9,6 +9,7 @@ import { SITE_URL } from "@/lib/env";
 import { orderToken } from "@/lib/order-link";
 import { buildInvoice } from "@/lib/documents/build";
 import { sendReferralRewardEmail } from "@/lib/referral-email";
+import { notifyOrderSms } from "@/lib/order-sms";
 
 /** The private link where a customer (signed in or guest) pays an order's balance. */
 export function balancePayLink(orderNumber: string) {
@@ -28,6 +29,8 @@ const MAX_ATTEMPTS = 5;
  * Never throws: email problems must not break checkout or admin actions.
  */
 export async function notifyOrder(orderId: string, event: OrderEvent, opts: { force?: boolean } = {}): Promise<void> {
+  // The SMS goes out once, on its own record; staff "Send again" re-sends only the email.
+  if (!opts.force) await notifyOrderSms(orderId, event);
   try {
     if (!emailConfigured()) {
       console.warn("Email: RESEND_API_KEY / EMAIL_FROM not set; skipping", event, orderId);
@@ -90,7 +93,7 @@ export async function retryPendingNotifications(limit = 50): Promise<{ retried: 
   const db = createAdminClient();
   const { data } = await db.from("order_notifications")
     .select("order_id, event")
-    .neq("status", "sent").lt("attempts", MAX_ATTEMPTS)
+    .eq("channel", "email").neq("status", "sent").lt("attempts", MAX_ATTEMPTS)
     .lt("created_at", new Date(Date.now() - 5 * 60_000).toISOString())
     .order("created_at").limit(limit);
   for (const n of data ?? []) await notifyOrder(n.order_id, n.event as OrderEvent);

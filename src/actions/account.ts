@@ -112,6 +112,7 @@ const onboardingSchema = z.object({
   latitude: addressSchema.shape.latitude,
   longitude: addressSchema.shape.longitude,
   next: z.string().optional(),
+  marketing: z.literal("on").optional(),
 });
 
 /** "+255 754 123 456" from 0754123456 / 255754123456 / +255 754 123 456. */
@@ -147,7 +148,8 @@ export async function completeOnboarding(_: ActionResult | null, formData: FormD
   const { full_name, region, city, line1, line2, latitude, longitude, next } = parsed.data;
   const phone = formatTzPhone(parsed.data.phone);
 
-  const { error: profileError } = await supabase.from("profiles").update({ full_name, phone }).eq("user_id", user.id);
+  // Promotions only with a clear yes (the box starts unticked); leaving it unticked never turns an earlier yes off.
+  const { error: profileError } = await supabase.from("profiles").update({ full_name, phone, ...(parsed.data.marketing === "on" ? { marketing_opt_in: true } : {}) }).eq("user_id", user.id);
   if (profileError) return { ok: false, error: t.errors.generic };
 
   const address = { full_name, phone, line1, line2: line2 || null, city, region, country: "TZ", postal_code: "", latitude: latitude ?? null, longitude: longitude ?? null };

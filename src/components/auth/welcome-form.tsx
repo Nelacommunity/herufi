@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { completeOnboarding } from "@/actions/account";
 import { LocationPicker } from "@/components/account/location-picker";
 import { Button } from "@/components/ui/button";
-import { Field, Input, Select } from "@/components/ui/input";
+import { Checkbox, Field, Input, Select } from "@/components/ui/input";
 import { useStore } from "@/providers/store-provider";
 import { TZ_REGIONS } from "@/lib/constants";
 import type { Address } from "@/lib/types";
@@ -55,6 +55,7 @@ export function WelcomeForm({ next, email, defaults }: {
           <Input id="line2" name="line2" autoComplete="address-line2" placeholder={o.landmarkPlaceholder} defaultValue={a?.line2 ?? ""} />
         </Field>
         <LocationPicker defaultLat={a?.latitude} defaultLng={a?.longitude} />
+        <Checkbox name="marketing" label={o.marketing} />
         {state && !state.ok && <p className="text-sm text-sale" role="alert">{state.error}</p>}
         <Button type="submit" size="lg" className="mt-2 w-full" loading={pending}>{o.submit}</Button>
       </form>

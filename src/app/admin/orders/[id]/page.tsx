@@ -36,7 +36,10 @@ export default async function AdminOrderDetail({ params }: PageProps<"/admin/ord
     ? await supabase.from("product_sources").select("product_id, source_url").in("product_id", productIds)
     : { data: [] as { product_id: string; source_url: string }[] };
   // Order update emails (0020_order_notifications.sql); a missing table just shows none.
-  const { data: emails } = await supabase.from("order_notifications").select("event, status, attempts, last_error, sent_at, created_at").eq("order_id", order.id).order("created_at");
+  const { data: notes } = await supabase.from("order_notifications").select("event, channel, status, attempts, last_error, sent_at, created_at").eq("order_id", order.id).order("created_at");
+  const emails = (notes ?? []).filter((n) => (n as { channel?: string }).channel !== "sms");
+  // SMS updates (0032): shown as a compact list under the emails.
+  const sms = (notes ?? []).filter((n) => (n as { channel?: string }).channel === "sms") as { event: string; status: string; last_error: string | null; sent_at: string | null }[];
   const sourceOf = new Map((sources ?? []).map((s) => [s.product_id, s.source_url]));
   const a = order.shipping_address;
   const card = "rounded-2xl border border-border bg-surface p-5";
@@ -119,6 +122,19 @@ export default async function AdminOrderDetail({ params }: PageProps<"/admin/ord
           </section>
           <section className={card}>
             <OrderEmails orderId={order.id} rows={(emails ?? []) as OrderEmailRow[]} canResend={can(profile, "orders.update")} />
+            {sms.length > 0 && (
+              <div className="mt-4 border-t border-border pt-3">
+                <p className="text-sm font-semibold">Customer SMS</p>
+                <ul className="mt-2 space-y-1 text-sm">
+                  {sms.map((m) => (
+                    <li key={m.event} className="flex justify-between gap-3">
+                      <span>{m.event.replaceAll("_", " ")}</span>
+                      <span className={m.status === "sent" ? "text-success" : m.status === "failed" ? "text-sale" : "text-muted"} title={m.last_error ?? undefined}>{m.status === "sent" ? "Sent" : m.status === "failed" ? "Not sent" : "Pending"}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </section>
         </div>
       </div>

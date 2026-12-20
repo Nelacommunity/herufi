@@ -475,6 +475,7 @@ const sw: Dictionary = {
     },
   },
   onboarding: {
+    marketing: "Nitumie ofa na bidhaa mpya kwa SMS na barua pepe (unaweza kuacha wakati wowote).",
     title: "Kamilisha wasifu wako",
     desc: "Weka namba yako ya simu na mahali unapoishi ili tukuletee oda zako na kukupigia zikifika.",
     phoneHint: "Tutakupigia au kukutumia SMS kuhusu usafirishaji.",

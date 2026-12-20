@@ -48,3 +48,15 @@ export function validStaffLink(scope: string, expires: string | null, sig: strin
   const b = Buffer.from(staffLinkSig(scope, exp));
   return a.length === b.length && timingSafeEqual(a, b);
 }
+
+/** One-click unsubscribe token for promotional emails (an HMAC of the address, so links can't be forged). */
+export function unsubscribeToken(email: string) {
+  return createHmac("sha256", secret()).update(`unsub:${email.trim().toLowerCase()}`).digest("base64url").slice(0, 22);
+}
+
+export function validUnsubscribeToken(email: string, token: string | null | undefined) {
+  if (!token || !secret()) return false;
+  const a = Buffer.from(token);
+  const b = Buffer.from(unsubscribeToken(email));
+  return a.length === b.length && timingSafeEqual(a, b);
+}
