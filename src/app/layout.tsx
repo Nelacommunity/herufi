@@ -3,6 +3,7 @@ import { Geist, Geist_Mono, Instrument_Serif } from "next/font/google";
 import { Toaster } from "sonner";
 import { StoreProvider } from "@/providers/store-provider";
 import { ReferralClaim } from "@/components/referrals/referral-claim";
+import { Analytics } from "@vercel/analytics/next";
 import { UIProvider } from "@/providers/ui-provider";
 import { I18nProvider } from "@/i18n/client";
 import { getI18n } from "@/i18n/server";
@@ -79,6 +80,8 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
             </UIProvider>
           </StoreProvider>
         </I18nProvider>
+        {/* Vercel Web Analytics: cookieless page views, enabled in Vercel → Analytics. */}
+        <Analytics />
       </body>
     </html>
   );
