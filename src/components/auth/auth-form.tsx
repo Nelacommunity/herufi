@@ -130,7 +130,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
       {method === "phone" ? (
         <div className="space-y-4">
           {!isLogin && <Field label={a.fullName} htmlFor="name"><Input id="name" autoComplete="name" required value={name} onChange={(e) => setName(e.target.value)} /></Field>}
-          <PhoneAuth next={next} name={name} />
+          <PhoneAuth mode={isLogin ? "login" : "signup"} next={next} name={name} />
         </div>
       ) : (
       <form onSubmit={onSubmit} className={`space-y-4 ${!isLogin && !GOOGLE_AUTH_ENABLED ? "mt-8" : ""}`}>

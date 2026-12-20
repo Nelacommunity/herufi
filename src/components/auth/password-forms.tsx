@@ -10,8 +10,11 @@ import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/input";
 import { useI18n } from "@/i18n/client";
 import { fmt } from "@/i18n/config";
+import { PHONE_AUTH_ENABLED } from "@/lib/env";
+import { PhoneReset } from "@/components/auth/phone-auth";
 
-export function ForgotPasswordForm() {
+export function ForgotPasswordForm({ by = "email" }: { by?: "email" | "phone" }) {
+  const [method, setMethod] = useState<"email" | "phone">(PHONE_AUTH_ENABLED ? by : "email");
   const [captcha, setCaptcha] = useState<string | null>(null);
   const turnstile = useRef<TurnstileHandle>(null);
   const [email, setEmail] = useState("");
@@ -51,12 +54,23 @@ export function ForgotPasswordForm() {
     <div>
       <h1 className="text-4xl font-semibold tracking-tight">{a.forgotTitle}</h1>
       <p className="mt-2 text-muted">{a.forgotDesc}</p>
-      <form onSubmit={onSubmit} className="mt-8 space-y-4">
+      {PHONE_AUTH_ENABLED && (
+        <div className="mt-8 grid grid-cols-2 rounded-full bg-surface-2 p-1 text-sm font-medium" role="tablist">
+          {(["email", "phone"] as const).map((m) => (
+            <button key={m} role="tab" aria-selected={method === m} onClick={() => { setMethod(m); setError(null); }} className={`rounded-full py-2 transition-all ${method === m ? "bg-surface shadow-sm" : "text-muted"}`}>
+              {m === "email" ? a.email : a.resetByPhone}
+            </button>
+          ))}
+        </div>
+      )}
+      {method === "phone" ? <div className="mt-6"><PhoneReset /></div> : (
+      <form onSubmit={onSubmit} className={`${PHONE_AUTH_ENABLED ? "mt-6" : "mt-8"} space-y-4`}>
         <Field label={a.email} htmlFor="email"><Input id="email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
         <Turnstile ref={turnstile} onToken={setCaptcha} />
         {error && <p className="rounded-xl bg-sale-soft px-4 py-3 text-sm text-sale">{error}</p>}
         <Button type="submit" size="lg" className="w-full" loading={loading} disabled={Boolean(TURNSTILE_SITE_KEY) && !captcha}>{a.sendLink}</Button>
       </form>
+      )}
       <p className="mt-8 text-center text-sm text-muted">{a.remembered} <Link href="/login" className="font-medium text-foreground underline underline-offset-4">{a.signIn}</Link></p>
     </div>
   );

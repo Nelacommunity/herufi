@@ -7,6 +7,7 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: t.auth.forgotTitle, robots: { index: false } };
 }
 
-export default function Page() {
-  return <ForgotPasswordForm />;
+export default async function Page({ searchParams }: PageProps<"/forgot-password">) {
+  const { by } = await searchParams;
+  return <ForgotPasswordForm by={by === "phone" ? "phone" : "email"} />;
 }
