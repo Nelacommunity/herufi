@@ -4,6 +4,7 @@ import { notifyOrder } from "@/lib/notifications";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getSnippePayment } from "@/lib/snippe";
 import { amountDue } from "@/lib/deposits";
+import { tzMsisdn } from "@/lib/sms";
 
 export type PaymentState = "paid" | "pending" | "failed" | "not_found" | "error";
 
@@ -15,7 +16,19 @@ export type PaymentState = "paid" | "pending" | "failed" | "not_found" | "error"
  * applied through the same settle_order_payment() the webhook uses, so a missed or rejected webhook
  * can't leave a paid order stuck. Never reports "paid" for an order it can't read.
  */
-export async function checkOrderPayment(orderNumber: string, email?: string): Promise<PaymentState> {
+/**
+ * Does `contact` (what the shopper typed at checkout: their email, or their phone when they gave no email)
+ * belong to this order? Used to keep order status and payment calls private without a sign-in.
+ */
+export function contactMatches(order: { email: string | null; shipping_address?: unknown }, contact: string) {
+  const c = contact.trim().toLowerCase();
+  if (!c) return false;
+  if (c.includes("@")) return Boolean(order.email) && order.email!.toLowerCase() === c;
+  const phone = tzMsisdn((order.shipping_address as { phone?: string } | null)?.phone);
+  return Boolean(phone) && phone === tzMsisdn(c);
+}
+
+export async function checkOrderPayment(orderNumber: string, contact?: string): Promise<PaymentState> {
   let db: ReturnType<typeof createAdminClient>;
   try {
     db = createAdminClient();
@@ -24,9 +37,8 @@ export async function checkOrderPayment(orderNumber: string, email?: string): Pr
     return "error";
   }
 
-  let query = db.from("orders").select("id, payment_status, payment_reference, total, payment_plan, deposit_amount").eq("order_number", orderNumber.slice(0, 32));
-  if (email) query = query.eq("email", email.trim().toLowerCase());
-  const { data: order, error } = await query.maybeSingle();
+  const { data: found, error } = await db.from("orders").select("id, email, shipping_address, payment_status, payment_reference, total, payment_plan, deposit_amount").eq("order_number", orderNumber.slice(0, 32)).maybeSingle();
+  const order = found && (contact === undefined || contactMatches(found, contact)) ? found : null;
   if (error) {
     console.error("Payments: could not read order", orderNumber, error);
     return "error";

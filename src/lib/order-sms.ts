@@ -5,13 +5,15 @@ import { formatPrice } from "@/lib/utils";
 import { isLocale, type Locale } from "@/i18n/config";
 import type { OrderEvent } from "@/lib/order-emails";
 import { balancePayLink } from "@/lib/notifications";
+import { SITE_URL } from "@/lib/env";
+import { orderToken } from "@/lib/order-link";
 
-type Ctx = { n: string; amount: string; balance: string; dueBy: string; payLink: string; refunded: boolean };
+type Ctx = { n: string; amount: string; balance: string; dueBy: string; payLink: string; refunded: boolean; invoiceLink: string | null };
 
 /** Short texts (aim for one or two SMS segments). */
 const TEXT: Record<Locale, Record<OrderEvent, (c: Ctx) => string>> = {
   en: {
-    confirmed: (c) => `Herufi: Payment of ${c.amount} received for order ${c.n}. We're buying your items now and will text you at every step.`,
+    confirmed: (c) => `Herufi: Payment of ${c.amount} received for order ${c.n}. We're buying your items now and will text you at every step.${c.invoiceLink ? ` Invoice: ${c.invoiceLink}` : ""}`,
     processing: (c) => `Herufi: Order ${c.n} is packed at our China warehouse and leaves with the next shipment.`,
     shipped: (c) => `Herufi: Order ${c.n} has left China and is on its way to Tanzania.`,
     out_for_delivery: (c) => `Herufi: Order ${c.n} is out for delivery today. Please keep your phone on; the courier will call you.`,
@@ -23,7 +25,7 @@ const TEXT: Record<Locale, Record<OrderEvent, (c: Ctx) => string>> = {
     balance_forfeited: (c) => `Herufi: Order ${c.n} was cancelled because the balance wasn't paid in time. The deposit is not refunded.`,
   },
   sw: {
-    confirmed: (c) => `Herufi: Malipo ya ${c.amount} ya oda ${c.n} yamepokelewa. Tunanunua bidhaa zako sasa na tutakujulisha kila hatua.`,
+    confirmed: (c) => `Herufi: Malipo ya ${c.amount} ya oda ${c.n} yamepokelewa. Tunanunua bidhaa zako sasa na tutakujulisha kila hatua.${c.invoiceLink ? ` Ankara: ${c.invoiceLink}` : ""}`,
     processing: (c) => `Herufi: Oda ${c.n} imefungwa kwenye ghala letu la China na itaondoka na mzigo unaofuata.`,
     shipped: (c) => `Herufi: Oda ${c.n} imeondoka China na iko njiani kuja Tanzania.`,
     out_for_delivery: (c) => `Herufi: Oda ${c.n} iko njiani kukufikia leo. Tafadhali washa simu; msafirishaji atakupigia.`,
@@ -52,7 +54,7 @@ export async function notifyOrderSms(orderId: string, event: OrderEvent): Promis
     if (!row || row.status === "sent" || row.attempts > 0) return;
     await db.from("order_notifications").update({ attempts: 1 }).eq("id", row.id);
 
-    const { data: o } = await db.from("orders").select("order_number, locale, total, payment_status, payment_plan, deposit_amount, balance_amount, balance_due_at, shipping_address").eq("id", orderId).maybeSingle();
+    const { data: o } = await db.from("orders").select("order_number, email, locale, total, payment_status, payment_plan, deposit_amount, balance_amount, balance_due_at, shipping_address").eq("id", orderId).maybeSingle();
     const phone = tzMsisdn((o?.shipping_address as { phone?: string } | null)?.phone);
     if (!o || !phone) {
       await db.from("order_notifications").update({ status: "failed", last_error: "No Tanzanian mobile number on the order" }).eq("id", row.id);
@@ -67,6 +69,8 @@ export async function notifyOrderSms(orderId: string, event: OrderEvent): Promis
       dueBy: o.balance_due_at ? new Intl.DateTimeFormat(locale === "sw" ? "sw-TZ" : "en-GB", { timeZone: "Africa/Dar_es_Salaam", day: "numeric", month: "short" }).format(new Date(o.balance_due_at)) : "",
       payLink: balancePayLink(o.order_number),
       refunded: o.payment_status === "refunded",
+      // Customers with an email get the invoice PDF by email; the rest get a private link in the SMS.
+      invoiceLink: o.email ? null : `${SITE_URL.replace(/^https?:\/\/(www\.)?/, "")}/i/${o.order_number}?t=${orderToken(o.order_number)}`,
     });
     const res = await sendSms([phone], text);
     await db.from("order_notifications").update(res.ok

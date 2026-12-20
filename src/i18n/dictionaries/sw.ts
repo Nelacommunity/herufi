@@ -371,6 +371,8 @@ const sw: Dictionary = {
     steps: { contact: "Mawasiliano", address: "Anwani ya kufikishia", delivery: "Njia ya usafirishaji", payment: "Malipo", review: "Hakiki na weka oda" },
     email: "Barua pepe",
     emailHint: "Tutatuma risiti na taarifa za ufuatiliaji hapa.",
+    emailHintOptional: "Si lazima. Tunatuma ankara na taarifa kwa barua pepe. Bila barua pepe, tunazituma kwa SMS kwenye simu yako.",
+    noEmailSummary: "Bila barua pepe: ankara na taarifa kwa SMS",
     haveAccount: "Una akaunti?",
     signInFaster: "ili ulipe haraka zaidi.",
     continueAddress: "Endelea kwenye anwani",

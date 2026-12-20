@@ -372,6 +372,8 @@ const en = {
     steps: { contact: "Contact", address: "Delivery address", delivery: "Shipping method", payment: "Payment", review: "Review & place order" },
     email: "Email address",
     emailHint: "We'll send your receipt and tracking updates here.",
+    emailHintOptional: "Optional. We email your invoice and updates. Without an email, we text them to your phone.",
+    noEmailSummary: "No email: invoice and updates by SMS",
     haveAccount: "Have an account?",
     signInFaster: "for faster checkout.",
     continueAddress: "Continue to address",

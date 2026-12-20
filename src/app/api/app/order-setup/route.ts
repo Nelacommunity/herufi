@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { rateLimit } from "@/lib/rate-limit";
+import { contactMatches } from "@/lib/payments";
 
 export const dynamic = "force-dynamic";
 
@@ -18,7 +19,9 @@ export async function POST(request: NextRequest) {
   if (!(await rateLimit("order-setup", 20, 600))) return NextResponse.json({ ok: false, error: "Too many requests" }, { status: 429 });
 
   const db = createAdminClient();
-  const { data: order } = await db.from("orders").select("id, total, payment_status, payment_reference, created_at").eq("order_number", orderNumber).eq("email", email).maybeSingle();
+  const { data: found } = await db.from("orders").select("id, email, shipping_address, total, payment_status, payment_reference, created_at").eq("order_number", orderNumber).maybeSingle();
+  // `email` is the email given at checkout, or the phone number when the order has no email.
+  const order = found && contactMatches(found, email) ? found : null;
   if (!order || order.payment_status !== "pending" || order.payment_reference || Date.now() - Date.parse(order.created_at) > 30 * 60_000) {
     return NextResponse.json({ ok: false, error: "Order not found" }, { status: 404 });
   }

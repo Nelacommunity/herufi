@@ -11,7 +11,7 @@ import { getI18n } from "@/i18n/server";
 import { SITE_URL } from "@/lib/env";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createSnippePayment, normalizeTzPhone } from "@/lib/snippe";
-import { checkOrderPayment, cleanUpFailedOrders, PENDING_ORDER_COOKIE, releaseUnpaidOrder } from "@/lib/payments";
+import { checkOrderPayment, cleanUpFailedOrders, contactMatches, PENDING_ORDER_COOKIE, releaseUnpaidOrder } from "@/lib/payments";
 import { after } from "next/server";
 import { cookies } from "next/headers";
 import { rateLimit } from "@/lib/rate-limit";
@@ -20,7 +20,8 @@ import { amountDue } from "@/lib/deposits";
 
 const orderSchema = z.object({
   items: z.array(z.object({ product_id: z.uuid(), variant_id: z.uuid().nullable(), quantity: z.number().int().min(1).max(100000) })).min(1, "Your bag is empty").max(50),
-  email: z.email("Enter a valid email address"),
+  // Optional: without an email, the invoice and updates come by SMS to the address phone.
+  email: z.email("Enter a valid email address").or(z.literal("")),
   address: addressSchema,
   delivery: z.enum(["standard", "express", "sea"]),
   payment: z.object({
@@ -105,7 +106,8 @@ export async function placeOrder(input: PlaceOrderInput): Promise<ActionResult<{
 /** place_order raises language-neutral codes (see 0005_tanzania.sql); turn them into the shopper's language. */
 const payInput = z.object({
   orderNumber: z.string().trim().min(1).max(32),
-  email: z.email(),
+  // The email given at checkout, or the phone number when the order has no email.
+  email: z.string().trim().min(5).max(254),
   kind: z.enum(["mobile", "card"]),
   phone: z.string().trim().min(7).max(20),
   attemptId: z.string().regex(/^[a-z0-9]{6,10}$/),
@@ -132,9 +134,10 @@ export async function startPayment(input: z.infer<typeof payInput>): Promise<Act
     console.error("Payments: SUPABASE_SERVICE_ROLE_KEY is not set", err);
     return { ok: false, error: t.checkout.errors.generic };
   }
-  const { data: order } = await db.from("orders")
+  const { data: found } = await db.from("orders")
     .select("id, total, email, payment_status, payment_plan, deposit_amount, shipping_address, payment_attempts")
-    .eq("order_number", orderNumber).eq("email", email.toLowerCase()).maybeSingle();
+    .eq("order_number", orderNumber).maybeSingle();
+  const order = found && contactMatches(found, email) ? found : null;
   if (!order) {
     console.error("Payments: order not found when starting payment (check SUPABASE_SERVICE_ROLE_KEY)", orderNumber);
     return { ok: false, error: t.checkout.errors.generic };
@@ -147,7 +150,8 @@ export async function startPayment(input: z.infer<typeof payInput>): Promise<Act
 
   const addr = order.shipping_address as { full_name?: string; line1?: string; city?: string; region?: string; postal_code?: string };
   const [firstname, ...rest] = (addr.full_name ?? "Customer").trim().split(/\s+/);
-  const customer = { firstname, lastname: rest.join(" ") || firstname, email: order.email };
+  // Snippe wants an email; phone-only orders use a no-reply address of ours (Snippe's receipt then isn't sent anywhere).
+  const customer = { firstname, lastname: rest.join(" ") || firstname, email: order.email || `no-email+${orderNumber.toLowerCase()}@herufi.shop` };
   // A deposit order collects only the deposit now (0028); the balance is paid later on /pay-balance.
   const amount = Math.round(amountDue({ ...order, payment_plan: (order as { payment_plan?: string }).payment_plan, deposit_amount: (order as { deposit_amount?: number }).deposit_amount }));
   // SNIPPE_WEBHOOK_URL lets local dev point at a public https tunnel; Snippe rejects non-https URLs.

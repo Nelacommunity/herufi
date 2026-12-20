@@ -80,6 +80,9 @@ export function CheckoutClient({ email: initialEmail, addresses, signedIn, depos
     return address;
   }, [addressId, address, addresses]);
 
+  // What identifies the order for payment checks: the email, or the delivery phone when no email was given.
+  const contact = email.trim() || (shippingAddress?.phone ?? "");
+
   // Only a display label is stored on the order; card details are entered on Snippe's hosted page, never here.
   const payment = useMemo(() => payKind === "mobile"
     ? { brand: provider, last4: mobile.replace(/\D/g, "").slice(-4), exp_month: 12, exp_year: 2099, name: shippingAddress?.full_name ?? "" }
@@ -94,7 +97,8 @@ export function CheckoutClient({ email: initialEmail, addresses, signedIn, depos
   }
 
   function validateContact() {
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) return setErrors({ email: c.errors.email });
+    // Email is optional: without one, the invoice and updates come by SMS to the delivery phone.
+    if (email.trim() && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) return setErrors({ email: c.errors.email });
     complete(1);
   }
 
@@ -123,7 +127,7 @@ export function CheckoutClient({ email: initialEmail, addresses, signedIn, depos
   async function pay(orderNumber: string) {
     attempt.current += 1;
     const attemptId = `${Date.now().toString(36)}${attempt.current}`.slice(-10);
-    const res = await startPayment({ orderNumber, email: email.trim(), kind: payKind, phone: payKind === "mobile" ? mobile : (shippingAddress?.phone ?? ""), attemptId })
+    const res = await startPayment({ orderNumber, email: contact, kind: payKind, phone: payKind === "mobile" ? mobile : (shippingAddress?.phone ?? ""), attemptId })
       .catch(() => ({ ok: false as const, error: c.errors.generic, data: undefined }));
     if (!res.ok) { setPending((p) => p && { ...p, waiting: false }); setSubmitError(res.error); return; }
     if (payKind === "card") {
@@ -168,7 +172,7 @@ export function CheckoutClient({ email: initialEmail, addresses, signedIn, depos
     const started = Date.now();
     let timer: ReturnType<typeof setTimeout>;
     const tick = async () => {
-      const status = await getPaymentStatus(waitingFor, email).catch(() => "pending" as const);
+      const status = await getPaymentStatus(waitingFor, contact).catch(() => "pending" as const);
       if (stopped) return;
       if (status === "paid") { writeCoupon(null); clearCart(); }
       if (status === "paid" || status === "failed") { router.replace(`/checkout/success?order=${encodeURIComponent(waitingFor)}`); return; }
@@ -177,7 +181,7 @@ export function CheckoutClient({ email: initialEmail, addresses, signedIn, depos
     };
     timer = setTimeout(tick, 3000);
     return () => { stopped = true; clearTimeout(timer); };
-  }, [waitingFor, email, router, clearCart]);
+  }, [waitingFor, contact, router, clearCart]);
 
   if (!ready) {
     return <div className="grid gap-10 lg:grid-cols-[1fr_420px]"><div className="space-y-4">{Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-24 rounded-2xl" />)}</div><Skeleton className="h-96 rounded-[1.5rem]" /></div>;
@@ -226,8 +230,8 @@ export function CheckoutClient({ email: initialEmail, addresses, signedIn, depos
       </div>
 
       <div className="space-y-3">
-        <StepCard id={1} step={step} done={done} title={c.steps.contact} editLabel={t.common.edit} onEdit={() => setStep(1)} summary={<p>{email}</p>}>
-          <Field label={c.email} htmlFor="email" error={errors.email} hint={c.emailHint}>
+        <StepCard id={1} step={step} done={done} title={c.steps.contact} editLabel={t.common.edit} onEdit={() => setStep(1)} summary={<p>{email.trim() || c.noEmailSummary}</p>}>
+          <Field label={c.email} htmlFor="email" optional error={errors.email} hint={c.emailHintOptional}>
             <Input id="email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} aria-invalid={Boolean(errors.email)} onKeyDown={(e) => e.key === "Enter" && validateContact()} />
           </Field>
           {!signedIn && <p className="mt-4 text-sm text-muted">{c.haveAccount} <Link href="/login?next=/checkout" className="font-medium text-foreground underline underline-offset-4">{t.common.signIn}</Link> {c.signInFaster}</p>}

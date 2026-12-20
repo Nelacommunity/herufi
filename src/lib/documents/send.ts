@@ -72,6 +72,7 @@ export async function sendInvoiceEmail(orderId: string, opts: { name?: string | 
   if (!emailConfigured()) return notConfigured;
   const doc = await buildInvoice(orderId);
   if (!doc) return { ok: false, error: "Order not found", retryable: false };
+  if (!doc.email) return { ok: false, error: "This order has no email address (the invoice link went by SMS).", retryable: false };
   const link = opts.guestLink ?? `${SITE_URL}/account/orders/${encodeURIComponent(opts.orderNumber)}`;
   return sendEmail({ to: doc.email, ...documentEmail(doc, link, "order", opts.name), attachments: [{ filename: doc.filename, content: doc.pdf }] });
 }
