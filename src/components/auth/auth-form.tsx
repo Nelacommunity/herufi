@@ -7,7 +7,8 @@ import { Eye, EyeOff, Mail } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/input";
-import { GOOGLE_AUTH_ENABLED } from "@/lib/env";
+import { GOOGLE_AUTH_ENABLED, PHONE_AUTH_ENABLED } from "@/lib/env";
+import { PhoneAuth } from "@/components/auth/phone-auth";
 import { Turnstile, TURNSTILE_SITE_KEY, type TurnstileHandle } from "@/components/auth/turnstile";
 import { safeNext } from "@/lib/utils";
 import { useI18n } from "@/i18n/client";
@@ -41,7 +42,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
   const next = safeNext(params.get("next"), "/account");
   const { t } = useI18n();
   const a = t.auth;
-  const [method, setMethod] = useState<"password" | "magic">("password");
+  const [method, setMethod] = useState<"password" | "magic" | "phone">("password");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -102,6 +103,8 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
   }
 
   const isLogin = mode === "login";
+  // Sign-in: password, email link and (when set up) phone. Sign-up: email or phone.
+  const tabs = (isLogin ? ["password", "magic", ...(PHONE_AUTH_ENABLED ? ["phone"] : [])] : ["password", "phone"]) as ("password" | "magic" | "phone")[];
   return (
     <div>
       <h1 className="text-4xl font-semibold tracking-tight">{isLogin ? a.welcomeBack : a.createTitle}</h1>
@@ -114,16 +117,22 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
         </>
       )}
 
-      {isLogin && (
-        <div className={`${GOOGLE_AUTH_ENABLED ? "" : "mt-8"} mb-6 grid grid-cols-2 rounded-full bg-surface-2 p-1 text-sm font-medium`} role="tablist">
-          {(["password", "magic"] as const).map((m) => (
+      {(isLogin || PHONE_AUTH_ENABLED) && (
+        <div className={`${GOOGLE_AUTH_ENABLED ? "" : "mt-8"} mb-6 grid ${tabs.length === 3 ? "grid-cols-3" : "grid-cols-2"} rounded-full bg-surface-2 p-1 text-sm font-medium`} role="tablist">
+          {tabs.map((m) => (
             <button key={m} role="tab" aria-selected={method === m} onClick={() => { setMethod(m); setError(null); }} className={`rounded-full py-2 transition-all ${method === m ? "bg-surface shadow-sm" : "text-muted"}`}>
-              {m === "password" ? a.password : a.emailLink}
+              {m === "password" ? (isLogin ? a.password : a.email) : m === "magic" ? a.emailLink : a.phone}
             </button>
           ))}
         </div>
       )}
 
+      {method === "phone" ? (
+        <div className="space-y-4">
+          {!isLogin && <Field label={a.fullName} htmlFor="name"><Input id="name" autoComplete="name" required value={name} onChange={(e) => setName(e.target.value)} /></Field>}
+          <PhoneAuth next={next} name={name} />
+        </div>
+      ) : (
       <form onSubmit={onSubmit} className={`space-y-4 ${!isLogin && !GOOGLE_AUTH_ENABLED ? "mt-8" : ""}`}>
         {!isLogin && (
           <Field label={a.fullName} htmlFor="name"><Input id="name" autoComplete="name" required value={name} onChange={(e) => setName(e.target.value)} /></Field>
@@ -148,6 +157,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
           {isLogin ? (method === "magic" ? a.emailMeLink : a.signIn) : a.createAccount}
         </Button>
       </form>
+      )}
 
       <p className="mt-8 text-center text-sm text-muted">
         {isLogin ? a.newHere : a.haveAccount}{" "}

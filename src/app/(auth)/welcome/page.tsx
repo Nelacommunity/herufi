@@ -33,7 +33,8 @@ export default async function WelcomePage({ searchParams }: PageProps<"/welcome"
       email={user.email ?? ""}
       defaults={{
         full_name: profile?.full_name || address?.full_name || meta?.full_name || meta?.name || "",
-        phone: profile?.phone || address?.phone || "",
+        // Signed in with a phone number: it's already verified, so start from it.
+        phone: profile?.phone || address?.phone || (user.phone ? `0${user.phone.replace(/^\+?255/, "")}` : ""),
         address: (address as Address | null) ?? null,
       }}
     />

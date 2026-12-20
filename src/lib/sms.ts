@@ -20,7 +20,7 @@ export function tzMsisdn(raw: string | null | undefined): string | null {
 }
 
 /** Queues one message to up to 100 numbers (Notify's limit per request). */
-export async function sendSms(to: string[], message: string): Promise<SmsResult> {
+export async function sendSms(to: string[], message: string, opts: { timeoutMs?: number } = {}): Promise<SmsResult> {
   if (!smsConfigured()) return { ok: false, error: "NOTIFY_KEY, NOTIFY_SECRET or NOTIFY_SENDER is not set", retryable: false };
   const numbers = to.slice(0, 100);
   if (!numbers.length) return { ok: false, error: "No recipients", retryable: false };
@@ -33,7 +33,7 @@ export async function sendSms(to: string[], message: string): Promise<SmsResult>
       },
       body: JSON.stringify({ sender: process.env.NOTIFY_SENDER, to: numbers, message: message.slice(0, 5000) }),
       cache: "no-store",
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(opts.timeoutMs ?? 15000),
     });
     const json = (await res.json().catch(() => null)) as { success?: boolean; code?: string; message?: string; data?: { messages?: { id: string }[] } } | null;
     if (res.status === 202 && json?.success) return { ok: true, ids: (json.data?.messages ?? []).map((m) => m.id) };
