@@ -1,12 +1,34 @@
 import "server-only";
-import { PDFOperator, PDFOperatorNames, concatTransformationMatrix, popGraphicsState, pushGraphicsState, rgb, setFillingColor, type PDFPage, type RGB } from "pdf-lib";
-import { svgPathToOperators } from "pdf-lib/cjs/api/svgPath.js";
+import { PDFOperator, PDFOperatorNames, appendBezierCurve, closePath, concatTransformationMatrix, lineTo, moveTo, popGraphicsState, pushGraphicsState, rgb, setFillingColor, type PDFPage, type RGB } from "pdf-lib";
 import QRCode from "qrcode";
 import { code128B } from "@/lib/documents/code128";
 import { LOGO_PATH, LOGO_VIEWBOX } from "@/components/layout/logo-path";
 
 /** Shared drawing for Herufi PDFs (invoices, quotations, packing slips, labels): logo, QR code, barcode. */
 const INK = rgb(0.07, 0.07, 0.07);
+
+/**
+ * The logo path (absolute M, L and C commands only) as PDF drawing operators, built with pdf-lib's public
+ * operators. (pdf-lib's internal svgPathToOperators comes from a different copy of the library in the server
+ * bundle, whose operators the page then rejects.)
+ */
+function pathOperators(d: string): PDFOperator[] {
+  const ops: PDFOperator[] = [];
+  const tokens = d.match(/[MLCZmlcz]|-?\d*\.?\d+(?:e[-+]?\d+)?/g) ?? [];
+  let cmd = "";
+  let started = false;
+  for (let i = 0; i < tokens.length; ) {
+    if (/^[A-Za-z]$/.test(tokens[i])) { cmd = tokens[i++].toUpperCase(); if (cmd === "Z") { ops.push(closePath()); started = false; } continue; }
+    const n = (k: number) => Number(tokens[i + k]);
+    if (cmd === "M") { if (started) ops.push(closePath()); ops.push(moveTo(n(0), n(1))); started = true; i += 2; cmd = "L"; }
+    else if (cmd === "L") { ops.push(lineTo(n(0), n(1))); i += 2; }
+    else if (cmd === "C") { ops.push(appendBezierCurve(n(0), n(1), n(2), n(3), n(4), n(5))); i += 6; }
+    else throw new Error(`Unsupported path command ${cmd}`);
+  }
+  if (started) ops.push(closePath());
+  return ops;
+}
+const LOGO_OPERATORS = pathOperators(LOGO_PATH);
 
 /** The Herufi bag mark, `h` points tall, top-left corner at (x, top). Even-odd fill keeps its cut-outs open. */
 export function drawLogo(page: PDFPage, x: number, top: number, h: number, color: RGB = INK) {
@@ -17,7 +39,7 @@ export function drawLogo(page: PDFPage, x: number, top: number, h: number, color
     // SVG units (y down) → PDF points (y up), placed at (x, top).
     concatTransformationMatrix(k, 0, 0, -k, x - vx * k, top + vy * k),
     setFillingColor(color),
-    ...svgPathToOperators(LOGO_PATH),
+    ...LOGO_OPERATORS,
     PDFOperator.of(PDFOperatorNames.FillEvenOdd),
     popGraphicsState(),
   );
